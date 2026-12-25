@@ -186,15 +186,11 @@ export default function TimeCapsule() {
     <div className="py-4 max-w-4xl mx-auto space-y-8">
       {/* Header */}
       <div className="text-center space-y-2">
-        <div className="inline-flex items-center space-x-2 bg-rose-100/80 px-4 py-1.5 rounded-full text-rose-700 text-xs font-semibold">
-          <Mail className="w-4 h-4 text-rose-500" />
-          <span>Hẹn Ước Tương Lai</span>
-        </div>
         <h2 className="text-2xl md:text-4xl font-serif font-bold text-slate-800">
-          Hộp Thư Tương Lai (Time Capsule) 💌
+          Hộp Thư Tương Lai 💌
         </h2>
-        <p className="text-sm md:text-base text-slate-600 max-w-md mx-auto">
-          Nơi cất giữ những bức thư bí mật, tự do viết mới, chỉnh sửa hoặc hẹn giờ mở khóa ngọt ngào!
+        <p className="text-xs sm:text-sm text-slate-500">
+          Gửi &amp; hẹn giờ mở thư bí mật
         </p>
 
         {/* Nút viết thư mới & khôi phục */}

@@ -506,3 +506,85 @@
   box-shadow: 0 2px 6px rgba(0,0,0,0.3);
 }
 
+/* Whac-A-Mole ("Đập Sâu Vườn Đào") arcade animations */
+@keyframes molePopUp {
+  0% {
+    transform: translateY(95%) scaleY(0.85);
+    opacity: 0.4;
+  }
+  65% {
+    transform: translateY(-6%) scaleY(1.06);
+    opacity: 1;
+  }
+  100% {
+    transform: translateY(0%) scaleY(1);
+    opacity: 1;
+  }
+}
+
+@keyframes malletSmash {
+  0% {
+    transform: translate(18px, -22px) rotate(42deg) scale(1);
+    opacity: 1;
+  }
+  42% {
+    transform: translate(0px, 4px) rotate(-26deg) scale(1.08);
+    opacity: 1;
+  }
+  75% {
+    transform: translate(4px, -6px) rotate(-8deg) scale(0.98);
+    opacity: 0.9;
+  }
+  100% {
+    transform: translate(12px, -16px) rotate(16deg) scale(0.85);
+    opacity: 0;
+  }
+}
+
+@keyframes whackScoreRise {
+  0% {
+    transform: translateY(8px) scale(0.75);
+    opacity: 0;
+  }
+  25% {
+    transform: translateY(-6px) scale(1.12);
+    opacity: 1;
+  }
+  100% {
+    transform: translateY(-30px) scale(0.95);
+    opacity: 0;
+  }
+}
+
+@keyframes hitSquashBurst {
+  0% {
+    transform: scale(0.7);
+    opacity: 0.95;
+  }
+  50% {
+    transform: scale(1.22);
+    opacity: 1;
+  }
+  100% {
+    transform: scale(1.45);
+    opacity: 0;
+  }
+}
+
+.animate-mole-pop {
+  animation: molePopUp 0.22s cubic-bezier(0.34, 1.56, 0.64, 1) forwards;
+}
+
+.animate-mallet-smash {
+  animation: malletSmash 0.28s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.animate-whack-score {
+  animation: whackScoreRise 0.52s ease-out forwards;
+}
+
+.animate-hit-burst {
+  animation: hitSquashBurst 0.32s ease-out forwards;
+}
+
+

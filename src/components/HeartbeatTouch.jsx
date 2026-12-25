@@ -143,16 +143,12 @@ export default function HeartbeatTouch() {
     <div className="py-4 max-w-2xl mx-auto space-y-6 text-center animate-in fade-in">
       
       {/* Header */}
-      <div className="space-y-1.5">
-        <div className="inline-flex items-center space-x-2 bg-gradient-to-r from-rose-100 to-pink-100 px-4 py-1.5 rounded-full text-rose-700 text-xs font-semibold shadow-2xs">
-          <Heart className="w-3.5 h-3.5 text-rose-500 fill-rose-500 animate-pulse" />
-          <span>Truyền Nhịp Tim & Cảm Xúc Từ Xa</span>
-        </div>
+      <div className="space-y-1">
         <h2 className="font-serif font-bold text-2xl sm:text-4xl text-slate-800">
           Chạm Tay Kết Nối 💕
         </h2>
-        <p className="text-xs sm:text-sm text-slate-600 max-w-md mx-auto">
-          Dù ở bất cứ đâu, chỉ cần hai bạn cùng mở trang này và chạm giữ vào Trái Tim, màn hình sẽ rung theo nhịp đập của nhau!
+        <p className="text-xs sm:text-sm text-slate-500">
+          Cùng chạm giữ Trái Tim từ hai máy để truyền nhịp đập 💕
         </p>
       </div>
 

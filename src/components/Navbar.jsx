@@ -1,8 +1,8 @@
 import React, { useState, useEffect } from 'react';
 import { 
-  Heart, Gamepad2, CalendarHeart, Mail, Settings,
+  Heart, CalendarHeart, Mail, Settings,
   Bell, BellRing, ListTodo, Sprout, HeartPulse, ShieldCheck, 
-  KeyRound, Eye, EyeOff, X, Sparkles 
+  KeyRound, Eye, EyeOff, X, Sparkles, Camera 
 } from 'lucide-react';
 import confetti from 'canvas-confetti';
 import { useCouple } from '../context/CoupleContext';
@@ -37,11 +37,11 @@ export default function Navbar({ activeTab, setActiveTab }) {
 
   const tabs = [
     { id: 'home', label: 'Trang Chủ', icon: Heart, shortLabel: 'Trang Chủ' },
+    { id: 'locket', label: 'Locket', icon: Camera, shortLabel: 'Locket' },
     { id: 'wishes', label: 'Pháo Hoa Tết', icon: Sparkles, shortLabel: 'Pháo Hoa' },
     { id: 'bucketlist', label: 'Ước Mơ', icon: ListTodo, shortLabel: 'Ước Mơ' },
-    { id: 'plant', label: 'Cây Yêu', icon: Sprout, shortLabel: 'Cây Yêu' },
+    { id: 'plant', label: 'Cây Đào', icon: Sprout, shortLabel: 'Cây Đào' },
     { id: 'heartbeat', label: 'Chạm Tay', icon: HeartPulse, shortLabel: 'Chạm Tay' },
-    { id: 'game', label: 'Trò Chơi', icon: Gamepad2, shortLabel: 'Trò Chơi' },
     { id: 'timeline', label: 'Kỷ Niệm', icon: CalendarHeart, shortLabel: 'Kỷ Niệm' },
     { id: 'capsule', label: 'Hộp Thư', icon: Mail, shortLabel: 'Hộp Thư' },
   ];
@@ -117,17 +117,9 @@ export default function Navbar({ activeTab, setActiveTab }) {
               />
             </div>
 
-            <div className="flex flex-col shrink-0">
-              <div className="flex items-center space-x-1.5">
-                <span className="font-serif font-bold text-xs sm:text-base text-slate-800 tracking-wide group-hover:text-rose-600 transition whitespace-nowrap">
-                  Bí Mật Đôi Ta
-                </span>
-                <span className="text-[10px] text-red-600 font-bold hidden sm:inline-block bg-amber-100/90 border border-amber-300/70 px-1.5 py-0.2 rounded-full whitespace-nowrap">
-                  🌸 Tết 🧧
-                </span>
-              </div>
-              <span className="text-[10px] text-rose-500 font-cursive truncate max-w-[90px] sm:max-w-none whitespace-nowrap">
-                {boyDisplayName} & {girlDisplayName} • Xuân Sum Vầy ✨
+            <div className="flex items-center shrink-0">
+              <span className="font-serif font-bold text-xs sm:text-base text-slate-800 tracking-wide group-hover:text-rose-600 transition whitespace-nowrap">
+                Bí Mật Đôi Ta
               </span>
             </div>
           </div>

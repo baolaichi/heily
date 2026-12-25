@@ -85,17 +85,10 @@ export default function LockScreen({ onUnlock }) {
         </div>
 
         {/* Title */}
-        <div className="space-y-1 mb-6">
-          <div className="inline-flex items-center space-x-1.5 bg-rose-100 px-3 py-0.5 rounded-full text-rose-700 text-xs font-semibold">
-            <Sparkles className="w-3.5 h-3.5 text-rose-500" />
-            <span>Khu Vườn Kỷ Niệm Riêng Tư</span>
-          </div>
+        <div className="space-y-1 mb-5">
           <h2 className="text-2xl sm:text-3xl font-serif font-bold text-slate-800">
             Bí Mật Đôi Ta 💖
           </h2>
-          <p className="text-xs sm:text-sm text-slate-500 max-w-xs mx-auto">
-            Nhập mật khẩu riêng của hai đứa để mở khóa toàn bộ hành trình yêu thương
-          </p>
         </div>
 
         {/* Form */}
@@ -143,9 +136,8 @@ export default function LockScreen({ onUnlock }) {
                 onChange={(e) => setRememberMe(e.target.checked)}
                 className="rounded border-rose-300 text-rose-600 focus:ring-rose-400 w-3.5 h-3.5"
               />
-              <span>Ghi nhớ trên thiết bị này</span>
+              <span>Ghi nhớ thiết bị</span>
             </label>
-            <span className="text-[11px] text-rose-400 font-cursive">Mãi mãi một tình yêu ✨</span>
           </div>
 
           {/* Submit Button */}

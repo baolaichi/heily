@@ -185,17 +185,10 @@ export default function CoupleBucketList() {
     <div className="py-4 max-w-3xl mx-auto space-y-6 text-center animate-in fade-in">
       
       {/* Header */}
-      <div className="space-y-1.5">
-        <div className="inline-flex items-center space-x-2 bg-gradient-to-r from-rose-100 to-pink-100 px-4 py-1.5 rounded-full text-rose-700 text-xs font-semibold shadow-2xs">
-          <Sparkles className="w-3.5 h-3.5 text-rose-500 animate-spin-slow" />
-          <span>Hành Trình Chinh Phục Cuộc Sống Cùng Nhau</span>
-        </div>
+      <div className="space-y-1">
         <h2 className="font-serif font-bold text-2xl sm:text-4xl text-slate-800">
-          Danh Sách Ước Mơ Của Đôi Ta 📝
+          Ước Mơ Đôi Ta 📝
         </h2>
-        <p className="text-xs sm:text-sm text-slate-600 max-w-md mx-auto">
-          Những điều ngọt ngào mà hai bạn muốn cùng nhau trải nghiệm và thực hiện trong đời!
-        </p>
       </div>
 
       {/* Progress Card */}

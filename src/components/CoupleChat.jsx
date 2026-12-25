@@ -306,7 +306,6 @@ export default function CoupleChat() {
                     <span className="inline-block w-2 h-2 rounded-full bg-emerald-400 animate-ping" />
                   </h3>
                   <div className="text-[11px] text-rose-100 flex items-center gap-1 mt-0.5">
-                    <span>Bạn là:</span>
                     <span className="font-bold text-white bg-white/20 px-2 py-0.2 rounded-full">{currentName}</span>
                   </div>
                 </div>

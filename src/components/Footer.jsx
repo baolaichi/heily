@@ -12,10 +12,10 @@ export default function Footer({ onTriggerLove, onLockPage }) {
         <div className="flex items-center justify-center gap-2">
           <button
             onClick={onTriggerLove}
-            className="group inline-flex items-center space-x-2 px-5 py-2.5 rounded-full bg-gradient-to-r from-red-50 to-amber-50 hover:from-red-100 hover:to-amber-100 border border-amber-300 shadow-sm text-xs font-semibold text-red-600 transition active:scale-90"
+            className="group inline-flex items-center space-x-2 px-5 py-2 rounded-full bg-gradient-to-r from-red-50 to-amber-50 hover:from-red-100 hover:to-amber-100 border border-amber-300 shadow-sm text-xs font-semibold text-red-600 transition active:scale-90"
           >
             <Heart className="w-4 h-4 fill-red-500 text-red-500 group-hover:scale-125 transition" />
-            <span>Bắn pháo hoa & gửi tim Tết 🎆🧧</span>
+            <span>Bắn Pháo Hoa 🎆</span>
           </button>
 
           <button
@@ -50,18 +50,8 @@ export default function Footer({ onTriggerLove, onLockPage }) {
         </div>
 
         <p className="font-serif text-slate-600 text-xs sm:text-sm">
-          {coupleData.boy.name} & {coupleData.girl.name}
+          {coupleData.boy.name} &amp; {coupleData.girl.name} 💕
         </p>
-
-        <p className="text-xs text-slate-500 font-light flex items-center justify-center gap-1 flex-wrap">
-          <span>Kỷ niệm tình yêu ngọt ngào</span>
-          <span>•</span>
-          <span>Dành trọn cả trái tim cho {coupleData.girl.nickname || coupleData.girl.name}</span>
-        </p>
-
-        <div className="text-[11px] text-red-500 font-cursive">
-          Xuân Sum Vầy • Hoa Đào Nở Rộ & Lì Xì May Mắn 🌸🧧✨
-        </div>
       </div>
     </footer>
   );

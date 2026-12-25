@@ -1,10 +1,10 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef, useCallback } from 'react';
 import confetti from 'canvas-confetti';
 import { 
-  Camera, Heart, Sparkles, Send, Image as ImageIcon, 
-  Clock, X, History, RefreshCw, Upload, Maximize2, 
-  ChevronLeft, ChevronRight, MessageCircle, MessageSquareShare,
-  Bell, BellRing, BellOff
+  Camera, Send, Image as ImageIcon, 
+  Clock, X, History, RefreshCw, Maximize2, 
+  ChevronLeft, ChevronRight, MessageCircle,
+  Bell, BellRing, ArrowLeft, Pencil, Check
 } from 'lucide-react';
 import { useCouple } from '../context/CoupleContext';
 import { 
@@ -35,7 +35,7 @@ function timeAgo(dateString) {
   return `${diffDay} ngày trước`;
 }
 
-export default function LivePhotoWidget() {
+export default function LivePhotoWidget({ onBackToHome }) {
   const { coupleData, myRole } = useCouple();
 
   const boyName = coupleData.boy.nickname || coupleData.boy.name || 'Bug';
@@ -62,25 +62,38 @@ export default function LivePhotoWidget() {
   const [replyInput, setReplyInput] = useState('');
   const [isReplying, setIsReplying] = useState(false);
 
-  // Modal chụp/gửi ảnh mới
-  const [showCaptureModal, setShowCaptureModal] = useState(false);
-  const [capturedImage, setCapturedImage] = useState('');
-  const [captionInput, setCaptionInput] = useState('');
+  // Camera trực tiếp ngay trong khung Locket + tự động đăng ngay
+  const [isCameraOpen, setIsCameraOpen] = useState(false);
+  const [facingMode, setFacingMode] = useState('user'); // 'user' | 'environment'
+  const [liveCaption, setLiveCaption] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
-  
-  // Modal xem lịch sử ảnh Locket
+
+  // Sửa nhanh caption ngay trên khung ảnh
+  const [editingCaptionId, setEditingCaptionId] = useState(null);
+  const [editCaptionText, setEditCaptionText] = useState('');
+
+  // Modal xem lịch sử ảnh Locket & phóng to
   const [showHistoryModal, setShowHistoryModal] = useState(false);
-  // Modal phóng to ảnh hiện tại
   const [showZoomModal, setShowZoomModal] = useState(false);
 
-  // Trạng thái thông báo Web Push & Thông báo nổi (In-App Toast)
+  // Trạng thái thông báo Web Push & Toast
   const [notificationStatus, setNotificationStatus] = useState(() => getNotificationPermission());
   const [inAppToast, setInAppToast] = useState(null);
 
+  const [photoFilter, setPhotoFilter] = useState('all'); // 'all' | 'boy' | 'girl'
+
   const fileInputRef = useRef(null);
+  const nativeCamInputRef = useRef(null);
+  const videoRef = useRef(null);
+  const streamRef = useRef(null);
+  const locketDataRef = useRef(locketData);
+  const lastLocalWriteRef = useRef(0);
   const lastTimestampRef = useRef(locketData.current?.timestamp || '');
   const lastReactionTimeRef = useRef(Date.now());
-  const lastReactionKeyRef = useRef('');
+
+  useEffect(() => {
+    locketDataRef.current = locketData;
+  }, [locketData]);
 
   // Tự tắt Toast sau 5 giây
   useEffect(() => {
@@ -93,7 +106,6 @@ export default function LivePhotoWidget() {
   const touchStartXRef = useRef(null);
   const touchEndXRef = useRef(null);
 
-  // Danh sách emoji cảm xúc phong cách Locket
   const reactionEmojis = [
     { emoji: '❤️', label: 'Yêu thích' },
     { emoji: '🥰', label: 'Ngọt ngào' },
@@ -103,59 +115,54 @@ export default function LivePhotoWidget() {
     { emoji: '💋', label: 'Nụ hôn' },
   ];
 
-  // Gợi ý caption nhanh phong cách Locket
-  const quickCaptions = [
-    'Đang nhớ em 💕',
-    'Mặt mộc đi làm 😴',
-    'Ăn cơm chưa nè 🍜',
-    'Vừa tới nơi rồi 🚗',
-    'Gửi ngàn nụ hôn 💋',
-    'Thời tiết hôm nay đẹp ghê ☀️',
-    'Bận rộn nhưng luôn nghĩ về người yêu ✨',
-  ];
-
   // Danh sách toàn bộ các ảnh Locket (ảnh mới nhất đầu tiên, kế tiếp là lịch sử)
-  const allPhotos = [
+  const allPhotosRaw = [
     ...(locketData.current ? [locketData.current] : []),
     ...(Array.isArray(locketData.history) ? locketData.history : [])
-  ].filter((photo, index, self) => 
+  ].filter((photo, index, self) =>
     photo && photo.image && index === self.findIndex(p => p.id === photo.id)
   );
+
+  // Lọc theo người gửi (Tất cả / Đối phương / Bạn)
+  const allPhotos = allPhotosRaw.filter((photo) => {
+    if (photoFilter === 'all') return true;
+    return photo.senderRole === photoFilter;
+  });
 
   // Đảm bảo chỉ số nằm trong khoảng hợp lệ
   const safeIndex = Math.min(Math.max(0, currentIndex), Math.max(0, allPhotos.length - 1));
   const activePhoto = allPhotos[safeIndex] || null;
 
-  // Lắng nghe dữ liệu Locket thời gian thực từ Firebase
+  // Lắng nghe & đồng bộ dữ liệu Locket thời gian thực từ Firebase (+ polling dự phòng)
   useEffect(() => {
-    // 1. Kéo dữ liệu ban đầu
-    syncPullGameState('locket_photo').then((remote) => {
-      if (remote && remote.current) {
-        setLocketData(remote);
-        lastTimestampRef.current = remote.current.timestamp;
-        if (remote.lastReactionUpdate && remote.lastReactionUpdate.timestamp) {
-          lastReactionTimeRef.current = remote.lastReactionUpdate.timestamp;
-        }
-        try {
-          localStorage.setItem('heily_locket_photo', JSON.stringify(remote));
-        } catch (e) {}
+    const applyRemote = (remote) => {
+      if (!remote || (!remote.current && (!Array.isArray(remote.history) || remote.history.length === 0))) {
+        return;
       }
-    });
 
-    // 2. Lắng nghe cập nhật realtime
-    const unsubscribe = subscribeToGame('locket_photo', (remote) => {
-      if (!remote) return;
+      const normalizedRemote = {
+        ...remote,
+        current: remote.current || remote.history?.[0] || null,
+        history: Array.isArray(remote.history) ? remote.history : [],
+      };
 
-      // a. Nếu có ảnh mới từ người kia: thông báo Web Push + rung + phát âm thanh + Toast
-      if (remote.current && remote.current.timestamp && remote.current.timestamp !== lastTimestampRef.current) {
+      // Tránh ghi đè state cục bộ vừa thao tác trong 3.5s trừ khi đối phương vừa gửi ảnh mới
+      const remoteTs = normalizedRemote.current?.timestamp || '';
+      const localTs = locketDataRef.current?.current?.timestamp || '';
+      const isNewRemotePhoto = Boolean(remoteTs && remoteTs !== localTs);
+      const isPartnerNewPhoto = isNewRemotePhoto && normalizedRemote.current?.senderRole !== myRole;
+      if (Date.now() - lastLocalWriteRef.current < 3500 && !isPartnerNewPhoto) {
+        return;
+      }
+
+      // a. Nếu có ảnh mới: thông báo Web Push + rung + phát âm thanh + Toast
+      if (remoteTs && remoteTs !== lastTimestampRef.current) {
         const isFirstLoad = !lastTimestampRef.current;
-        lastTimestampRef.current = remote.current.timestamp;
-        
-        // Tự động chuyển về ảnh mới nhất vừa gửi
+        lastTimestampRef.current = remoteTs;
+
         setCurrentIndex(0);
 
-        // Chỉ thông báo nếu không phải chính mình gửi và không phải lần tải đầu tiên
-        if (remote.current.senderRole !== myRole && !isFirstLoad) {
+        if (normalizedRemote.current?.senderRole !== myRole && !isFirstLoad) {
           playNotificationChime();
           if (typeof navigator !== 'undefined' && 'vibrate' in navigator) {
             navigator.vibrate([120, 80, 150]);
@@ -167,25 +174,23 @@ export default function LivePhotoWidget() {
             colors: ['#f43f5e', '#ec4899', '#fb7185', '#ffd166'],
           });
 
-          // Gửi thông báo hệ thống Web Push (hiển thị trên thanh thông báo điện thoại)
           notifyNewLocketPhoto(
-            remote.current.senderName || partnerName, 
-            remote.current.caption, 
-            remote.current.image
+            normalizedRemote.current.senderName || partnerName,
+            normalizedRemote.current.caption,
+            normalizedRemote.current.image
           );
 
-          // Hiển thị Banner Toast nổi ngay trong màn hình
           setInAppToast({
-            title: `📸 ${remote.current.senderName || partnerName} vừa gửi ảnh Locket!`,
-            body: remote.current.caption ? `"${remote.current.caption}"` : 'Vừa gửi một khoảnh khắc tức thì đến bạn 💕',
-            image: remote.current.image,
+            title: `📸 ${normalizedRemote.current.senderName || partnerName} vừa gửi ảnh Locket!`,
+            body: normalizedRemote.current.caption ? `"${normalizedRemote.current.caption}"` : 'Vừa gửi một khoảnh khắc tức thì đến bạn 💕',
+            image: normalizedRemote.current.image,
           });
         }
       }
 
       // b. Kiểm tra nếu đối phương vừa thả hoặc đổi cảm xúc vào ảnh Locket
-      if (remote.lastReactionUpdate && remote.lastReactionUpdate.timestamp) {
-        const { byRole, byName, emoji, caption, timestamp } = remote.lastReactionUpdate;
+      if (normalizedRemote.lastReactionUpdate && normalizedRemote.lastReactionUpdate.timestamp) {
+        const { byRole, byName, emoji, caption, timestamp } = normalizedRemote.lastReactionUpdate;
         if (byRole !== myRole && timestamp > lastReactionTimeRef.current) {
           lastReactionTimeRef.current = timestamp;
 
@@ -200,14 +205,8 @@ export default function LivePhotoWidget() {
             colors: ['#f43f5e', '#ec4899', '#fb7185', '#ffd166'],
           });
 
-          // Gửi thông báo hệ thống Web Push tới điện thoại
-          notifyLocketReaction(
-            byName || partnerName, 
-            emoji, 
-            caption
-          );
+          notifyLocketReaction(byName || partnerName, emoji, caption);
 
-          // Toast nổi ngay trên màn hình
           setInAppToast({
             title: `${emoji} ${byName || partnerName} đã thả cảm xúc!`,
             body: caption ? `Biểu cảm "${emoji}" cho ảnh: "${caption}"` : `Đã thả biểu cảm ${emoji} lên ảnh của bạn 💕`,
@@ -215,41 +214,39 @@ export default function LivePhotoWidget() {
         }
       }
 
-      setLocketData(remote);
+      setLocketData(normalizedRemote);
       try {
-        localStorage.setItem('heily_locket_photo', JSON.stringify(remote));
+        localStorage.setItem('heily_locket_photo', JSON.stringify(normalizedRemote));
       } catch (e) {}
-    });
+    };
+
+    const pullLatest = () => {
+      syncPullGameState('locket_photo').then(applyRemote);
+    };
+
+    // 1. Kéo dữ liệu ban đầu
+    pullLatest();
+
+    // 2. Lắng nghe cập nhật realtime (SSE)
+    const unsubscribe = subscribeToGame('locket_photo', applyRemote);
+
+    // 3. Polling dự phòng mỗi 4 giây phòng trường hợp SSE trên mobile bị ngắt khi bật camera
+    const pollTimer = setInterval(pullLatest, 4000);
+
+    // 4. Đồng bộ ngay khi quay lại tab / focus cửa sổ
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === 'visible') pullLatest();
+    };
+    window.addEventListener('focus', pullLatest);
+    document.addEventListener('visibilitychange', handleVisibilityChange);
 
     return () => {
       if (typeof unsubscribe === 'function') unsubscribe();
+      clearInterval(pollTimer);
+      window.removeEventListener('focus', pullLatest);
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
     };
   }, [myRole, partnerRole, partnerName]);
-
-  // Lắng nghe khi mở lại tab hoặc bật sáng màn hình điện thoại
-  useEffect(() => {
-    const handleVisibilityChange = () => {
-      if (document.visibilityState === 'visible') {
-        syncPullGameState('locket_photo').then((remote) => {
-          if (!remote) return;
-          if (remote.lastReactionUpdate && remote.lastReactionUpdate.timestamp) {
-            const { byRole, byName, emoji, caption, timestamp } = remote.lastReactionUpdate;
-            if (byRole !== myRole && timestamp > lastReactionTimeRef.current) {
-              lastReactionTimeRef.current = timestamp;
-              notifyLocketReaction(byName || partnerName, emoji, caption);
-              setInAppToast({
-                title: `${emoji} ${byName || partnerName} đã thả cảm xúc!`,
-                body: caption ? `Biểu cảm "${emoji}" cho ảnh: "${caption}"` : `Đã thả biểu cảm ${emoji} lên ảnh của bạn 💕`,
-              });
-            }
-          }
-          setLocketData(remote);
-        });
-      }
-    };
-    document.addEventListener('visibilitychange', handleVisibilityChange);
-    return () => document.removeEventListener('visibilitychange', handleVisibilityChange);
-  }, [myRole, partnerName]);
 
   // Bật/Kiểm tra quyền thông báo cho Locket
   const handleToggleNotification = async () => {
@@ -297,31 +294,60 @@ export default function LivePhotoWidget() {
     touchEndXRef.current = null;
   };
 
-  // Xử lý khi chọn/chụp ảnh từ máy
-  const handleFileChange = async (e) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-
-    try {
-      const base64 = await compressImageToBase64(file, 900, 0.78);
-      if (base64) {
-        setCapturedImage(base64);
-        setShowCaptureModal(true);
-      }
-    } catch (err) {
-      console.error('Lỗi nén ảnh Locket:', err);
-      alert('Không thể tải ảnh. Vui lòng thử lại!');
-    } finally {
-      if (e.target) e.target.value = '';
+  const stopCameraStream = useCallback(() => {
+    if (streamRef.current) {
+      streamRef.current.getTracks().forEach((t) => t.stop());
+      streamRef.current = null;
     }
-  };
+    if (videoRef.current) {
+      videoRef.current.srcObject = null;
+    }
+  }, []);
 
-  // Gửi ảnh Locket lên đám mây
-  const handleSendLocketPhoto = async (e) => {
-    e.preventDefault();
-    if (!capturedImage) return;
+  useEffect(() => {
+    if (!isCameraOpen) {
+      stopCameraStream();
+      return;
+    }
+    let cancelled = false;
+    const startCamera = async () => {
+      if (!navigator?.mediaDevices?.getUserMedia) {
+        setIsCameraOpen(false);
+        nativeCamInputRef.current?.click();
+        return;
+      }
+      try {
+        stopCameraStream();
+        const stream = await navigator.mediaDevices.getUserMedia({
+          video: { facingMode, width: { ideal: 1080 }, height: { ideal: 1080 } },
+          audio: false,
+        });
+        if (cancelled) {
+          stream.getTracks().forEach((t) => t.stop());
+          return;
+        }
+        streamRef.current = stream;
+        if (videoRef.current) {
+          videoRef.current.srcObject = stream;
+          await videoRef.current.play().catch(() => {});
+        }
+      } catch {
+        setIsCameraOpen(false);
+        nativeCamInputRef.current?.click();
+      }
+    };
+    startCamera();
+    return () => {
+      cancelled = true;
+      stopCameraStream();
+    };
+  }, [isCameraOpen, facingMode, stopCameraStream]);
 
+  // Đăng ảnh trực tiếp lên khung Locket & đồng bộ an toàn (kéo state mới nhất trước khi ghi)
+  const publishPhotoImmediately = async (imageBase64, customCaption = '') => {
+    if (!imageBase64) return;
     setIsSubmitting(true);
+    lastLocalWriteRef.current = Date.now();
     const senderName = myRole === 'boy' ? boyName : girlName;
     const nowIso = new Date().toISOString();
 
@@ -329,43 +355,147 @@ export default function LivePhotoWidget() {
       id: `locket_${Date.now()}`,
       senderRole: myRole,
       senderName,
-      image: capturedImage,
-      caption: captionInput.trim(),
+      image: imageBase64,
+      caption: customCaption.trim(),
       timestamp: nowIso,
       reactions: {},
     };
 
-    const previousHistory = Array.isArray(locketData.history) ? locketData.history : [];
-    const updatedHistory = locketData.current 
-      ? [locketData.current, ...previousHistory].slice(0, 30)
-      : previousHistory;
+    const localPrev = locketDataRef.current || {};
+    const localHistory = [
+      ...(localPrev.current ? [localPrev.current] : []),
+      ...(Array.isArray(localPrev.history) ? localPrev.history : []),
+    ];
 
-    const updatedData = {
+    const optimisticData = {
+      ...localPrev,
       current: newPhoto,
-      history: updatedHistory,
+      history: localHistory.slice(0, 18),
     };
 
-    setLocketData(updatedData);
-    setCurrentIndex(0); // Nhảy về xem ảnh mới nhất vừa đăng
+    setPhotoFilter('all');
+    setLocketData(optimisticData);
+    setCurrentIndex(0);
     lastTimestampRef.current = nowIso;
     try {
-      localStorage.setItem('heily_locket_photo', JSON.stringify(updatedData));
-    } catch (e) {}
+      localStorage.setItem('heily_locket_photo', JSON.stringify(optimisticData));
+    } catch {}
 
     playNotificationChime();
     confetti({
       particleCount: 45,
       spread: 70,
-      origin: { y: 0.6 },
+      origin: { y: 0.55 },
       colors: ['#f43f5e', '#fb7185', '#ffd166'],
     });
 
-    await syncPushGameState('locket_photo', updatedData);
+    // Kéo bản mới nhất từ cloud để ghép lịch sử của đối phương, tránh ghi đè mất ảnh nhau
+    let mergedData = optimisticData;
+    try {
+      const latestRemote = await syncPullGameState('locket_photo');
+      if (latestRemote) {
+        const combinedHistory = [
+          ...(latestRemote.current ? [latestRemote.current] : []),
+          ...(Array.isArray(latestRemote.history) ? latestRemote.history : []),
+          ...localHistory,
+        ].filter(
+          (photo, idx, arr) =>
+            photo &&
+            photo.id &&
+            photo.id !== newPhoto.id &&
+            photo.image &&
+            idx === arr.findIndex((p) => p.id === photo.id)
+        );
+        mergedData = {
+          ...latestRemote,
+          current: newPhoto,
+          history: combinedHistory.slice(0, 18),
+        };
+      }
+    } catch {}
 
-    setCapturedImage('');
-    setCaptionInput('');
-    setShowCaptureModal(false);
+    setLocketData(mergedData);
+    try {
+      localStorage.setItem('heily_locket_photo', JSON.stringify(mergedData));
+    } catch {}
+
+    const pushed = await syncPushGameState('locket_photo', mergedData);
+    if (!pushed) {
+      setInAppToast({
+        title: '⚠️ Chưa đồng bộ được lên Cloud',
+        body: 'Kiểm tra mạng hoặc Firebase rules để đối phương có thể xem ảnh mới.',
+      });
+    }
+    setLiveCaption('');
     setIsSubmitting(false);
+  };
+
+  // Chụp từ Camera trực tiếp trong khung -> tự up lên khung luôn!
+  const handleSnapAndUpload = async () => {
+    const video = videoRef.current;
+    if (!video || !video.videoWidth || isSubmitting) return;
+
+    const size = Math.min(video.videoWidth, video.videoHeight, 720);
+    const canvas = document.createElement('canvas');
+    canvas.width = size;
+    canvas.height = size;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+
+    const sx = (video.videoWidth - Math.min(video.videoWidth, video.videoHeight)) / 2;
+    const sy = (video.videoHeight - Math.min(video.videoWidth, video.videoHeight)) / 2;
+    const sLen = Math.min(video.videoWidth, video.videoHeight);
+
+    if (facingMode === 'user') {
+      ctx.translate(size, 0);
+      ctx.scale(-1, 1);
+    }
+    ctx.drawImage(video, sx, sy, sLen, sLen, 0, 0, size, size);
+
+    const base64 = canvas.toDataURL('image/jpeg', 0.72);
+    setIsCameraOpen(false);
+    await publishPhotoImmediately(base64, liveCaption);
+  };
+
+  // Chọn ảnh / chụp bằng camera hệ thống -> tự up luôn không qua popup xác nhận!
+  const handleFileChange = async (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+
+    try {
+      setIsSubmitting(true);
+      const base64 = await compressImageToBase64(file, 720, 0.72);
+      if (base64) {
+        setIsCameraOpen(false);
+        await publishPhotoImmediately(base64, liveCaption);
+      }
+    } catch (err) {
+      console.error('Lỗi nén ảnh Locket:', err);
+      alert('Không thể tải ảnh. Vui lòng thử lại!');
+    } finally {
+      setIsSubmitting(false);
+      if (e.target) e.target.value = '';
+    }
+  };
+
+  // Cập nhật caption nhanh cho ảnh hiện tại
+  const handleSaveInlineCaption = async (e) => {
+    e.preventDefault();
+    if (!activePhoto) return;
+    lastLocalWriteRef.current = Date.now();
+    const updatedPhoto = { ...activePhoto, caption: editCaptionText.trim() };
+    const newCurrent =
+      locketData.current?.id === activePhoto.id ? updatedPhoto : locketData.current;
+    const newHistory = (locketData.history || []).map((p) =>
+      p.id === activePhoto.id ? updatedPhoto : p
+    );
+    const updatedData = { ...locketData, current: newCurrent, history: newHistory };
+    setLocketData(updatedData);
+    setEditingCaptionId(null);
+    try {
+      localStorage.setItem('heily_locket_photo', JSON.stringify(updatedData));
+    } catch {}
+    await syncPushGameState('locket_photo', updatedData);
   };
 
   // THẢ CẢM XÚC (EMOJI REACTION)
@@ -421,6 +551,7 @@ export default function LivePhotoWidget() {
       }
     };
 
+    lastLocalWriteRef.current = Date.now();
     setLocketData(updatedData);
     lastReactionTimeRef.current = nowTimestamp;
     try {
@@ -479,302 +610,306 @@ export default function LivePhotoWidget() {
   const currentPhotoReactions = activePhoto?.reactions || {};
 
   return (
-    <div className="w-full max-w-xl mx-auto my-4 sm:my-6">
-      
+    <div className="w-full max-w-md mx-auto my-2 sm:my-4 px-1">
       {/* In-App Toast Popup khi có ảnh / reaction mới */}
       {inAppToast && (
-        <div 
+        <div
           onClick={() => {
             setCurrentIndex(0);
+            setIsCameraOpen(false);
             setInAppToast(null);
           }}
-          className="fixed top-18 sm:top-20 left-1/2 -translate-x-1/2 z-50 w-[92%] max-w-md bg-white/95 backdrop-blur-md rounded-2xl shadow-2xl border-2 border-rose-300 p-3 flex items-center gap-3 cursor-pointer animate-in fade-in slide-in-from-top duration-300 hover:shadow-rose-200/50"
+          className="fixed top-18 sm:top-20 left-1/2 -translate-x-1/2 z-50 w-[92%] max-w-md bg-white/95 backdrop-blur-md rounded-2xl shadow-2xl border-2 border-rose-300 p-3 flex items-center gap-3 cursor-pointer animate-in fade-in slide-in-from-top duration-300"
         >
           {inAppToast.image ? (
-            <img src={inAppToast.image} alt="Locket" className="w-11 h-11 rounded-xl object-cover border border-rose-200 shadow-xs" />
+            <img src={inAppToast.image} alt="Locket" className="w-11 h-11 rounded-xl object-cover border border-rose-200" />
           ) : (
-            <div className="w-11 h-11 rounded-xl bg-gradient-to-tr from-rose-500 to-pink-500 flex items-center justify-center text-white text-lg shadow-xs">
+            <div className="w-11 h-11 rounded-xl bg-gradient-to-tr from-rose-500 to-pink-500 flex items-center justify-center text-white text-lg">
               📸
             </div>
           )}
           <div className="flex-1 min-w-0 text-left">
-            <div className="font-bold text-xs sm:text-sm text-slate-800 truncate flex items-center gap-1.5">
-              <span>{inAppToast.title}</span>
-            </div>
-            <div className="text-[11px] text-slate-600 truncate">
-              {inAppToast.body}
-            </div>
+            <div className="font-bold text-xs sm:text-sm text-slate-800 truncate">{inAppToast.title}</div>
+            <div className="text-[11px] text-slate-600 truncate">{inAppToast.body}</div>
           </div>
-          <button 
+          <button
             type="button"
-            onClick={(e) => { e.stopPropagation(); setInAppToast(null); }}
-            className="p-1 rounded-full text-slate-400 hover:text-slate-600 hover:bg-slate-100"
+            onClick={(e) => {
+              e.stopPropagation();
+              setInAppToast(null);
+            }}
+            className="p-1 rounded-full text-slate-400 hover:text-slate-600"
           >
             <X size={16} />
           </button>
         </div>
       )}
 
-      {/* Khung Widget Phong Cách Locket */}
-      <div className="glass-card rounded-3xl p-4 sm:p-5 border border-rose-200/90 shadow-xl bg-gradient-to-b from-rose-50/70 via-white to-pink-50/60 relative overflow-hidden text-left">
-        
-        {/* Glow ambient */}
-        <div className="absolute top-0 right-0 w-36 h-36 bg-pink-200/40 rounded-full blur-2xl pointer-events-none" />
+      {/* Khung Studio Locket Gọn Đẹp */}
+      <div className="rounded-[2.2rem] p-3.5 sm:p-5 border-2 border-rose-200/90 shadow-[0_24px_60px_-15px_rgba(244,63,94,0.28)] bg-gradient-to-b from-white via-rose-50/45 to-pink-50/60 relative overflow-hidden">
+        {/* Top Bar Gọn */}
+        <div className="flex items-center justify-between gap-2 mb-3">
+          {onBackToHome ? (
+            <button
+              type="button"
+              onClick={onBackToHome}
+              className="inline-flex items-center gap-1 px-3 py-1.5 rounded-full bg-white hover:bg-rose-50 border border-rose-200 text-xs font-bold text-slate-700 shadow-2xs transition cursor-pointer"
+            >
+              <ArrowLeft className="w-3.5 h-3.5" />
+              <span>Trang Chủ</span>
+            </button>
+          ) : (
+            <div />
+          )}
 
-        {/* Widget Header */}
-        <div className="flex items-center justify-between mb-3">
-          <div className="flex items-center gap-2">
-            <div className="w-7 h-7 rounded-full bg-gradient-to-tr from-rose-500 to-pink-500 text-white flex items-center justify-center shadow-xs">
-              <Camera className="w-4 h-4" />
-            </div>
-            <div>
-              <h3 className="font-serif font-bold text-xs sm:text-sm text-slate-800 flex items-center gap-1.5">
-                <span>Locket Đôi Ta</span>
-                <span className="text-[10px] font-sans font-semibold px-2 py-0.2 rounded-full bg-rose-100 text-rose-600">
-                  Live Photo 📸
-                </span>
-              </h3>
-            </div>
-          </div>
+          <h3 className="font-serif font-bold text-sm sm:text-base text-slate-800">
+            Locket 📸
+          </h3>
 
           <div className="flex items-center gap-1.5">
-            {/* Bộ đếm vị trí ảnh */}
-            {allPhotos.length > 1 && (
-              <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-rose-100/80 text-rose-600">
-                {safeIndex + 1}/{allPhotos.length}
-              </span>
-            )}
-
-            {/* Nút Chuông Thông Báo */}
             <button
               type="button"
               onClick={handleToggleNotification}
-              title={notificationStatus === 'granted' ? 'Đã bật thông báo Locket' : 'Bật thông báo khi có ảnh mới'}
-              className={`text-[11px] font-medium flex items-center gap-1 transition px-2.5 py-1 rounded-full border ${
+              title={notificationStatus === 'granted' ? 'Thông báo đang bật' : 'Bật chuông thông báo'}
+              className={`p-2 rounded-full border transition cursor-pointer ${
                 notificationStatus === 'granted'
-                  ? 'bg-emerald-50 text-emerald-700 border-emerald-200 hover:bg-emerald-100'
-                  : 'bg-amber-50 text-amber-700 border-amber-200 hover:bg-amber-100 animate-pulse'
+                  ? 'bg-emerald-50 text-emerald-600 border-emerald-200'
+                  : 'bg-amber-50 text-amber-600 border-amber-300 animate-pulse'
               }`}
             >
-              {notificationStatus === 'granted' ? (
-                <>
-                  <Bell className="w-3 h-3 text-emerald-600" />
-                  <span className="hidden xs:inline">Thông báo</span>
-                </>
-              ) : (
-                <>
-                  <BellRing className="w-3 h-3 text-amber-600" />
-                  <span className="hidden xs:inline">Bật chuông</span>
-                </>
-              )}
+              {notificationStatus === 'granted' ? <Bell className="w-3.5 h-3.5" /> : <BellRing className="w-3.5 h-3.5" />}
             </button>
 
-            {/* Nút Xem Lịch Sử */}
-            {allPhotos.length > 0 && (
+            {allPhotosRaw.length > 0 && (
               <button
                 type="button"
                 onClick={() => setShowHistoryModal(true)}
-                className="text-[11px] font-medium text-slate-500 hover:text-rose-600 flex items-center gap-1 transition px-2.5 py-1 rounded-full bg-white/80 border border-rose-100 hover:bg-rose-50"
+                className="p-2 rounded-full bg-white border border-rose-200 text-rose-600 hover:bg-rose-50 transition cursor-pointer"
+                title="Lịch sử ảnh"
               >
-                <History className="w-3 h-3 text-rose-500" />
-                <span className="hidden xs:inline">Nhật ký</span>
+                <History className="w-3.5 h-3.5" />
               </button>
             )}
           </div>
         </div>
 
-        {/* Banner Nhắc Bật Thông Báo Nếu Chưa Cấp Quyền */}
-        {notificationStatus !== 'granted' && (
-          <div 
-            onClick={handleToggleNotification}
-            className="mb-3 px-3 py-2 rounded-2xl bg-amber-50 border border-amber-200 text-amber-800 text-[11px] flex items-center justify-between gap-2 cursor-pointer hover:bg-amber-100 transition active:scale-[0.99]"
-          >
-            <div className="flex items-center gap-2">
-              <span className="flex h-2 w-2 rounded-full bg-amber-500 animate-ping" />
-              <span>Bật thông báo để nhận ảnh Locket & cảm xúc tức thì! 🔔</span>
-            </div>
-            <span className="font-bold underline text-amber-900 shrink-0">Bật ngay</span>
-          </div>
-        )}
-
-        {/* KHUNG HIỂN THỊ ẢNH LOCKET (VUỐT TRÁI / PHẢI) */}
-        <div 
-          onTouchStart={handleTouchStart}
-          onTouchMove={handleTouchMove}
-          onTouchEnd={handleTouchEnd}
-          className="relative rounded-2xl sm:rounded-3xl overflow-hidden aspect-4/3 sm:aspect-square bg-gradient-to-br from-slate-900 via-slate-800 to-zinc-900 shadow-md group select-none"
-        >
-          {activePhoto ? (
-            <>
-              {/* Ảnh Locket */}
-              <img
-                src={activePhoto.image}
-                alt={activePhoto.caption || 'Locket photo'}
-                onClick={() => setShowZoomModal(true)}
-                className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-101 cursor-pointer"
-              />
-
-              {/* Tag Người Gửi (Top-Left) */}
-              <div className="absolute top-2.5 left-2.5 z-10 flex items-center gap-1 px-2.5 py-1 rounded-full bg-black/60 backdrop-blur-md text-white text-[11px] font-semibold border border-white/20 shadow-md">
-                <span>{activePhoto.senderRole === 'boy' ? '👑' : '🎀'}</span>
-                <span>{activePhoto.senderName}</span>
-                {isSentByMe && <span className="text-[9px] text-rose-300">(Bạn)</span>}
-              </div>
-
-              {/* Tag Thời Gian (Top-Right) */}
-              <div className="absolute top-2.5 right-2.5 z-10 flex items-center gap-1 px-2.5 py-1 rounded-full bg-black/60 backdrop-blur-md text-white/90 text-[10px] font-medium border border-white/20 shadow-md">
-                <Clock className="w-3 h-3 text-amber-300" />
-                <span>{timeAgo(activePhoto.timestamp)}</span>
-              </div>
-
-              {/* Nút Điều Hướng Trái / Phải Trên Ảnh */}
-              {safeIndex > 0 && (
-                <button
-                  type="button"
-                  onClick={() => setCurrentIndex((prev) => Math.max(0, prev - 1))}
-                  className="absolute left-2 top-1/2 -translate-y-1/2 z-20 w-8 h-8 rounded-full bg-black/50 hover:bg-black/80 backdrop-blur-md text-white flex items-center justify-center transition shadow-lg active:scale-90"
-                  title="Xem ảnh mới hơn (Vuốt sang phải)"
-                >
-                  <ChevronLeft className="w-5 h-5" />
-                </button>
-              )}
-
-              {safeIndex < allPhotos.length - 1 && (
-                <button
-                  type="button"
-                  onClick={() => setCurrentIndex((prev) => Math.min(allPhotos.length - 1, prev + 1))}
-                  className="absolute right-2 top-1/2 -translate-y-1/2 z-20 w-8 h-8 rounded-full bg-black/50 hover:bg-black/80 backdrop-blur-md text-white flex items-center justify-center transition shadow-lg active:scale-90"
-                  title="Xem ảnh cũ hơn (Vuốt sang trái)"
-                >
-                  <ChevronRight className="w-5 h-5" />
-                </button>
-              )}
-
-              {/* Overlay Chú Thích & Huy Hiệu Cảm Xúc (Bottom) */}
-              <div className="absolute bottom-0 inset-x-0 p-3 sm:p-4 bg-gradient-to-t from-black/85 via-black/40 to-transparent flex items-end justify-between gap-2">
-                <div className="min-w-0 flex-1">
-                  {activePhoto.caption ? (
-                    <div className="inline-block max-w-full px-3 py-1 rounded-2xl bg-white/20 backdrop-blur-md border border-white/30 text-white font-serif font-medium text-xs sm:text-sm shadow-md truncate">
-                      "{activePhoto.caption}"
-                    </div>
-                  ) : (
-                    <span className="text-[10px] text-white/70 italic">Khoảnh khắc đôi ta</span>
-                  )}
-                </div>
-
-                {/* Huy hiệu cảm xúc hai người đã thả */}
-                <div className="flex items-center gap-1.5 shrink-0">
-                  {currentPhotoReactions.boy && (
-                    <span className="px-2 py-0.5 rounded-full bg-black/60 backdrop-blur-md border border-white/25 text-white text-[11px] shadow-sm flex items-center gap-1" title={`${boyName} đã thả ${currentPhotoReactions.boy}`}>
-                      <span>👑</span>
-                      <span>{currentPhotoReactions.boy}</span>
-                    </span>
-                  )}
-                  {currentPhotoReactions.girl && (
-                    <span className="px-2 py-0.5 rounded-full bg-black/60 backdrop-blur-md border border-white/25 text-white text-[11px] shadow-sm flex items-center gap-1" title={`${girlName} đã thả ${currentPhotoReactions.girl}`}>
-                      <span>🎀</span>
-                      <span>{currentPhotoReactions.girl}</span>
-                    </span>
-                  )}
-                </div>
-              </div>
-            </>
-          ) : (
-            /* Trạng thái chưa có ảnh nào */
-            <div 
-              onClick={() => fileInputRef.current?.click()}
-              className="w-full h-full flex flex-col items-center justify-center p-6 text-center text-white/80 cursor-pointer hover:bg-slate-800/80 transition"
+        {/* Bộ lọc nhanh ảnh theo người gửi */}
+        <div className="flex items-center justify-center gap-1.5 mb-3">
+          {[
+            { id: 'all', label: `Tất cả (${allPhotosRaw.length})` },
+            { id: partnerRole, label: `Của ${partnerName} (${allPhotosRaw.filter(p => p.senderRole === partnerRole).length})` },
+            { id: myRole, label: `Của bạn (${allPhotosRaw.filter(p => p.senderRole === myRole).length})` },
+          ].map((opt) => (
+            <button
+              key={opt.id}
+              type="button"
+              onClick={() => {
+                setPhotoFilter(opt.id);
+                setCurrentIndex(0);
+              }}
+              className={`px-3 py-1 rounded-full text-xs font-bold transition cursor-pointer ${
+                photoFilter === opt.id
+                  ? 'bg-rose-500 text-white shadow-sm'
+                  : 'bg-rose-50 text-rose-700 hover:bg-rose-100 border border-rose-200/70'
+              }`}
             >
-              <div className="w-14 h-14 rounded-full bg-white/10 backdrop-blur-md flex items-center justify-center mb-3 text-rose-400 border border-white/20 group-hover:scale-110 transition">
-                <Camera className="w-7 h-7" />
-              </div>
-              <p className="font-serif font-bold text-sm sm:text-base text-white">
-                Khung Ảnh Locket Đang Trống ✨
-              </p>
-              <p className="text-[11px] sm:text-xs text-white/70 mt-1 max-w-xs">
-                Chụp nhanh 1 bức ảnh (mặt mộc, bữa ăn, góc làm việc...) gửi ngay cho người ấy nhé!
-              </p>
-              <span className="mt-3 px-4 py-1.5 rounded-full bg-gradient-to-r from-rose-500 to-pink-500 text-white text-xs font-bold shadow-md">
-                + Chụp gửi ngay
-              </span>
-            </div>
-          )}
+              {opt.label}
+            </button>
+          ))}
         </div>
 
-        {/* BẬT MÍ VUỐT XEM ẢNH */}
-        {allPhotos.length > 1 && (
-          <div className="flex items-center justify-between text-[11px] text-slate-400 mt-2 px-1">
-            <span>👈 Vuốt trái / phải để xem {allPhotos.length} ảnh 👉</span>
-            <div className="flex gap-1">
-              {allPhotos.slice(0, 8).map((_, i) => (
-                <span
-                  key={i}
-                  className={`w-1.5 h-1.5 rounded-full transition-all ${
-                    i === safeIndex ? 'bg-rose-500 w-3' : 'bg-slate-200'
-                  }`}
+        {/* KHUNG LOCKET CHÍNH (XEM ẢNH HOẶC CAMERA TRỰC TIẾP) */}
+        <div className="p-1.5 rounded-[2rem] bg-white border border-rose-100 shadow-xl">
+          <div
+            onTouchStart={!isCameraOpen ? handleTouchStart : undefined}
+            onTouchMove={!isCameraOpen ? handleTouchMove : undefined}
+            onTouchEnd={!isCameraOpen ? handleTouchEnd : undefined}
+            className="relative rounded-[1.65rem] overflow-hidden aspect-square bg-slate-950 group select-none"
+          >
+            {/* CHẾ ĐỘ CAMERA TRỰC TIẾP NGAY TRONG KHUNG */}
+            {isCameraOpen ? (
+              <>
+                <video
+                  ref={videoRef}
+                  playsInline
+                  muted
+                  autoPlay
+                  className={`w-full h-full object-cover ${facingMode === 'user' ? '-scale-x-100' : ''}`}
                 />
-              ))}
-            </div>
-          </div>
-        )}
 
-        {/* KHU VỰC THẢ CẢM XÚC (EMOJI REACTION BAR) */}
-        {activePhoto && (
-          <div className="mt-3 p-2 rounded-2xl bg-white/90 border border-rose-100 shadow-2xs flex items-center justify-between gap-1">
-            <span className="text-[11px] font-semibold text-slate-500 pl-1 shrink-0">Thả cảm xúc:</span>
-            <div className="flex items-center gap-1.5 sm:gap-2">
-              {reactionEmojis.map(({ emoji, label }) => {
-                const isSelectedByMe = currentPhotoReactions[myRole] === emoji;
-                return (
+                {/* Nút Đổi Camera & Đóng */}
+                <div className="absolute top-3 right-3 z-20 flex items-center gap-1.5">
                   <button
-                    key={emoji}
                     type="button"
-                    onClick={() => handleReactEmoji(emoji)}
-                    className={`w-8 h-8 rounded-full flex items-center justify-center text-lg transition-transform active:scale-125 hover:scale-115 ${
-                      isSelectedByMe 
-                        ? 'bg-rose-100 ring-2 ring-rose-400 scale-110 shadow-xs' 
-                        : 'hover:bg-rose-50'
-                    }`}
-                    title={label}
+                    onClick={() => setFacingMode((m) => (m === 'user' ? 'environment' : 'user'))}
+                    className="p-2 rounded-full bg-black/55 backdrop-blur-md text-white border border-white/25 hover:bg-black/75 transition cursor-pointer"
+                    title="Đổi camera trước / sau"
                   >
-                    <span>{emoji}</span>
+                    <RefreshCw className="w-4 h-4" />
                   </button>
-                );
-              })}
-            </div>
+                  <button
+                    type="button"
+                    onClick={() => setIsCameraOpen(false)}
+                    className="p-2 rounded-full bg-black/55 backdrop-blur-md text-white border border-white/25 hover:bg-red-600 transition cursor-pointer"
+                    title="Đóng camera"
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
+                </div>
+
+                {/* Thanh nhập caption nhanh trước khi bấm chụp */}
+                <div className="absolute bottom-3 inset-x-3 z-20">
+                  <input
+                    type="text"
+                    value={liveCaption}
+                    onChange={(e) => setLiveCaption(e.target.value)}
+                    maxLength={60}
+                    placeholder="Viết chú thích (không bắt buộc)..."
+                    className="w-full px-3.5 py-2 rounded-full bg-black/55 backdrop-blur-md border border-white/25 text-white text-xs placeholder-white/70 focus:outline-none focus:border-rose-300"
+                  />
+                </div>
+              </>
+            ) : activePhoto ? (
+              <>
+                <img
+                  src={activePhoto.image}
+                  alt={activePhoto.caption || 'Locket'}
+                  onClick={() => setShowZoomModal(true)}
+                  className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-101 cursor-pointer"
+                />
+
+                {/* Tag Người Gửi & Thời Gian */}
+                <div className="absolute top-3 inset-x-3 z-10 flex items-center justify-between gap-2 pointer-events-none">
+                  <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-black/55 backdrop-blur-md text-white text-[11px] font-bold border border-white/20">
+                    <span>{activePhoto.senderRole === 'boy' ? '👑' : '🎀'}</span>
+                    <span>{activePhoto.senderName}</span>
+                  </span>
+
+                  <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-black/55 backdrop-blur-md text-white/90 text-[10px] font-medium border border-white/20">
+                    <Clock className="w-3 h-3 text-amber-300" />
+                    <span>{timeAgo(activePhoto.timestamp)}</span>
+                  </span>
+                </div>
+
+                {/* Điều hướng ảnh */}
+                {safeIndex > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => setCurrentIndex((prev) => Math.max(0, prev - 1))}
+                    className="absolute left-2.5 top-1/2 -translate-y-1/2 z-20 w-8 h-8 rounded-full bg-black/45 hover:bg-black/75 backdrop-blur-md text-white flex items-center justify-center transition cursor-pointer"
+                  >
+                    <ChevronLeft className="w-5 h-5" />
+                  </button>
+                )}
+
+                {safeIndex < allPhotos.length - 1 && (
+                  <button
+                    type="button"
+                    onClick={() => setCurrentIndex((prev) => Math.min(allPhotos.length - 1, prev + 1))}
+                    className="absolute right-2.5 top-1/2 -translate-y-1/2 z-20 w-8 h-8 rounded-full bg-black/45 hover:bg-black/75 backdrop-blur-md text-white flex items-center justify-center transition cursor-pointer"
+                  >
+                    <ChevronRight className="w-5 h-5" />
+                  </button>
+                )}
+
+                {/* Caption + Reaction Badges Overlay */}
+                <div className="absolute bottom-0 inset-x-0 p-3 bg-gradient-to-t from-black/85 via-black/35 to-transparent flex items-end justify-between gap-2">
+                  <div className="min-w-0 flex-1 text-left">
+                    {editingCaptionId === activePhoto.id ? (
+                      <form onSubmit={handleSaveInlineCaption} className="flex items-center gap-1">
+                        <input
+                          type="text"
+                          value={editCaptionText}
+                          onChange={(e) => setEditCaptionText(e.target.value)}
+                          maxLength={60}
+                          autoFocus
+                          placeholder="Nhập chú thích..."
+                          className="w-full px-2.5 py-1 rounded-full bg-white text-slate-800 text-xs focus:outline-none"
+                        />
+                        <button
+                          type="submit"
+                          className="p-1.5 rounded-full bg-rose-500 text-white cursor-pointer"
+                        >
+                          <Check className="w-3.5 h-3.5" />
+                        </button>
+                      </form>
+                    ) : (
+                      <div className="flex items-center gap-1.5">
+                        {activePhoto.caption ? (
+                          <span className="inline-block max-w-full px-3 py-1 rounded-full bg-white/20 backdrop-blur-md border border-white/30 text-white font-serif text-xs sm:text-sm truncate">
+                            {activePhoto.caption}
+                          </span>
+                        ) : null}
+                        {isSentByMe && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setEditingCaptionId(activePhoto.id);
+                              setEditCaptionText(activePhoto.caption || '');
+                            }}
+                            className="p-1.5 rounded-full bg-black/45 hover:bg-black/70 text-white/85 border border-white/20 cursor-pointer shrink-0"
+                            title="Sửa chú thích"
+                          >
+                            <Pencil className="w-3 h-3" />
+                          </button>
+                        )}
+                      </div>
+                    )}
+                  </div>
+
+                  <div className="flex items-center gap-1 shrink-0">
+                    {currentPhotoReactions.boy && (
+                      <span className="px-2 py-0.5 rounded-full bg-black/60 backdrop-blur-md border border-white/25 text-white text-[11px] flex items-center gap-0.5">
+                        <span>👑</span>
+                        <span>{currentPhotoReactions.boy}</span>
+                      </span>
+                    )}
+                    {currentPhotoReactions.girl && (
+                      <span className="px-2 py-0.5 rounded-full bg-black/60 backdrop-blur-md border border-white/25 text-white text-[11px] flex items-center gap-0.5">
+                        <span>🎀</span>
+                        <span>{currentPhotoReactions.girl}</span>
+                      </span>
+                    )}
+                  </div>
+                </div>
+              </>
+            ) : (
+              <div
+                onClick={() => setIsCameraOpen(true)}
+                className="w-full h-full flex flex-col items-center justify-center p-6 text-center text-white/80 cursor-pointer hover:bg-slate-900 transition"
+              >
+                <div className="w-16 h-16 rounded-full bg-white/10 border border-white/20 flex items-center justify-center mb-3 text-rose-400">
+                  <Camera className="w-8 h-8" />
+                </div>
+                <span className="px-4 py-1.5 rounded-full bg-gradient-to-r from-rose-500 to-pink-500 text-white text-xs font-bold shadow-lg">
+                  + Chạm Mở Camera
+                </span>
+              </div>
+            )}
+
+            {/* Shimmer loading khi tự up */}
+            {isSubmitting && (
+              <div className="absolute inset-0 z-30 bg-black/55 backdrop-blur-xs flex items-center justify-center">
+                <span className="px-4 py-2 rounded-full bg-white text-rose-600 font-bold text-xs shadow-xl animate-pulse">
+                  🚀 Đang đăng lên Locket...
+                </span>
+              </div>
+            )}
           </div>
-        )}
+        </div>
 
-        {/* KHU VỰC TRẢ LỜI ẢNH -> NHẢY VÀO TIN NHẮN REALTIME */}
-        {activePhoto && (
-          <form onSubmit={handleReplyPhoto} className="mt-2.5 flex items-center gap-1.5">
-            <div className="relative flex-1">
-              <input
-                type="text"
-                value={replyInput}
-                onChange={(e) => setReplyInput(e.target.value)}
-                placeholder={`Nhắn lại cho ${activePhoto.senderRole === myRole ? 'người ấy' : activePhoto.senderName}...`}
-                className="w-full py-2 pl-3.5 pr-8 rounded-full bg-rose-50/70 border border-rose-200 text-xs text-slate-800 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-rose-400 focus:bg-white transition"
-              />
-              <MessageCircle className="w-3.5 h-3.5 text-rose-400 absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-            </div>
-
-            <button
-              type="submit"
-              disabled={!replyInput.trim() || isReplying}
-              className="px-3.5 py-2 rounded-full bg-gradient-to-r from-rose-500 to-pink-500 hover:from-rose-600 hover:to-pink-600 text-white text-xs font-bold shadow-md transition disabled:opacity-40 flex items-center gap-1 active:scale-95 shrink-0"
-              title="Gửi câu trả lời vào khung chat của hai bạn"
-            >
-              <Send className="w-3.5 h-3.5" />
-              <span className="hidden xs:inline">Chat</span>
-            </button>
-          </form>
-        )}
-
-        {/* NÚT CHỤP / GỬI ẢNH MỚI */}
-        <div className="mt-3 pt-2.5 border-t border-rose-100 flex items-center gap-2">
+        {/* THANH CHỤP & TỰ UP KIỂU LOCKET */}
+        <div className="mt-4 flex items-center justify-center gap-5">
+          {/* Chọn ảnh có sẵn -> Tự up luôn */}
           <input
             ref={fileInputRef}
+            type="file"
+            accept="image/*"
+            onChange={handleFileChange}
+            className="hidden"
+          />
+          <input
+            ref={nativeCamInputRef}
             type="file"
             accept="image/*"
             capture="environment"
@@ -785,113 +920,122 @@ export default function LivePhotoWidget() {
           <button
             type="button"
             onClick={() => fileInputRef.current?.click()}
-            className="flex-1 py-2.5 px-4 rounded-full bg-gradient-to-r from-rose-500 via-pink-500 to-rose-600 hover:from-rose-600 hover:to-pink-600 text-white text-xs sm:text-sm font-bold shadow-md shadow-rose-200 transition flex items-center justify-center gap-2 active:scale-95"
+            disabled={isSubmitting}
+            className="w-11 h-11 rounded-full bg-white border border-rose-200 text-slate-600 hover:text-rose-600 hover:bg-rose-50 shadow-sm flex items-center justify-center transition active:scale-95 cursor-pointer"
+            title="Chọn ảnh từ thư viện (tự up ngay)"
           >
-            <Camera className="w-4 h-4" />
-            <span>Chụp / Gửi ảnh Locket mới 📸</span>
+            <ImageIcon className="w-5 h-5" />
           </button>
 
-          {activePhoto && (
+          {/* Nút tròn trung tâm: Mở Camera / Bấm Chụp Tự Up */}
+          <button
+            type="button"
+            disabled={isSubmitting}
+            onClick={() => {
+              if (isCameraOpen) handleSnapAndUpload();
+              else setIsCameraOpen(true);
+            }}
+            className={`w-16 h-16 rounded-full p-1 border-4 shadow-xl transition active:scale-90 cursor-pointer flex items-center justify-center ${
+              isCameraOpen
+                ? 'border-rose-500 bg-white'
+                : 'border-amber-400 bg-gradient-to-tr from-rose-500 to-pink-500'
+            }`}
+            title={isCameraOpen ? 'Chụp & Tự Up ngay' : 'Mở Camera chụp ảnh'}
+          >
+            {isCameraOpen ? (
+              <span className="w-11 h-11 rounded-full bg-gradient-to-tr from-rose-500 to-pink-500 shadow-inner" />
+            ) : (
+              <Camera className="w-7 h-7 text-white" />
+            )}
+          </button>
+
+          {activePhoto && !isCameraOpen ? (
             <button
               type="button"
               onClick={() => setShowZoomModal(true)}
-              className="p-2.5 rounded-full bg-white border border-rose-200 hover:bg-rose-50 text-slate-600 transition shadow-xs"
+              className="w-11 h-11 rounded-full bg-white border border-rose-200 text-slate-600 hover:text-rose-600 hover:bg-rose-50 shadow-sm flex items-center justify-center transition active:scale-95 cursor-pointer"
               title="Phóng to ảnh"
             >
-              <Maximize2 className="w-4 h-4" />
+              <Maximize2 className="w-5 h-5" />
+            </button>
+          ) : (
+            <button
+              type="button"
+              onClick={() => setIsCameraOpen(false)}
+              disabled={!isCameraOpen}
+              className="w-11 h-11 rounded-full bg-white border border-rose-200 text-slate-600 disabled:opacity-35 shadow-sm flex items-center justify-center transition cursor-pointer"
+              title="Quay lại xem ảnh"
+            >
+              <X className="w-5 h-5" />
             </button>
           )}
         </div>
 
-      </div>
-
-      {/* MODAL XÁC NHẬN & VIẾT CAPTION TRƯỚC KHI GỬI */}
-      {showCaptureModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-slate-950/70 backdrop-blur-sm animate-in fade-in">
-          <div className="bg-white w-full max-w-sm rounded-3xl p-5 shadow-2xl border border-rose-200 text-left space-y-3.5 animate-in zoom-in-95">
-            
-            <div className="flex items-center justify-between border-b border-rose-100 pb-2.5">
-              <div className="flex items-center gap-2">
-                <Camera className="w-4 h-4 text-rose-500" />
-                <h4 className="font-serif font-bold text-sm sm:text-base text-slate-800">
-                  Gửi Ảnh Locket Tức Thì 📸
-                </h4>
-              </div>
+        {/* Dải Thumbnail chuyển nhanh ảnh gần đây */}
+        {!isCameraOpen && allPhotos.length > 1 && (
+          <div className="mt-3 flex items-center justify-center gap-1.5 overflow-x-auto no-scrollbar py-0.5">
+            {allPhotos.slice(0, 7).map((p, i) => (
               <button
+                key={p.id || i}
                 type="button"
-                onClick={() => setShowCaptureModal(false)}
-                className="p-1 rounded-full text-slate-400 hover:text-slate-600 hover:bg-slate-100 transition"
+                onClick={() => setCurrentIndex(i)}
+                className={`w-10 h-10 rounded-xl overflow-hidden shrink-0 border-2 transition cursor-pointer ${
+                  i === safeIndex
+                    ? 'border-rose-500 scale-105 shadow-md'
+                    : 'border-white opacity-60 hover:opacity-100'
+                }`}
               >
-                <X className="w-4 h-4" />
+                <img src={p.image} alt="" className="w-full h-full object-cover" />
               </button>
-            </div>
+            ))}
+          </div>
+        )}
 
-            {/* Xem trước ảnh */}
-            <div className="relative rounded-2xl overflow-hidden aspect-square bg-slate-100 border border-rose-200 shadow-inner">
-              <img
-                src={capturedImage}
-                alt="Captured preview"
-                className="w-full h-full object-cover"
-              />
-            </div>
-
-            {/* Thông báo người gửi theo vai trò trên Header */}
-            <div className="flex items-center justify-between text-xs px-1">
-              <span className="text-slate-500 font-medium">Người gửi:</span>
-              <span className="font-bold text-rose-600">
-                {myRole === 'boy' ? `👑 ${boyName}` : `🎀 ${girlName}`}
-              </span>
-            </div>
-
-            {/* Ô nhập Caption */}
-            <div className="space-y-1.5">
-              <input
-                type="text"
-                value={captionInput}
-                onChange={(e) => setCaptionInput(e.target.value)}
-                maxLength={60}
-                placeholder="Ghi kèm vài lời nhắn ngọt ngào..."
-                className="w-full px-3.5 py-2 rounded-xl bg-rose-50/50 border border-rose-200 text-xs sm:text-sm text-slate-800 focus:outline-none focus:ring-2 focus:ring-rose-400 focus:bg-white transition"
-              />
-
-              {/* Gợi ý caption nhanh */}
-              <div className="flex flex-wrap gap-1 pt-1 max-h-24 overflow-y-auto no-scrollbar">
-                {quickCaptions.map((cap, i) => (
+        {/* Thanh Thả Cảm Xúc & Nhắn Tin Gọn */}
+        {!isCameraOpen && activePhoto && (
+          <div className="mt-3 space-y-2">
+            <div className="py-1.5 px-2.5 rounded-full bg-white/95 border border-rose-100 shadow-2xs flex items-center justify-around">
+              {reactionEmojis.map(({ emoji, label }) => {
+                const isSelectedByMe = currentPhotoReactions[myRole] === emoji;
+                return (
                   <button
-                    key={i}
+                    key={emoji}
                     type="button"
-                    onClick={() => setCaptionInput(cap)}
-                    className="text-[10.5px] px-2 py-0.5 rounded-full bg-slate-100 hover:bg-rose-100 text-slate-600 hover:text-rose-600 transition"
+                    onClick={() => handleReactEmoji(emoji)}
+                    className={`w-8 h-8 rounded-full flex items-center justify-center text-lg transition-transform active:scale-125 hover:scale-115 cursor-pointer ${
+                      isSelectedByMe ? 'bg-rose-100 ring-2 ring-rose-400 scale-110' : 'hover:bg-rose-50'
+                    }`}
+                    title={label}
                   >
-                    {cap}
+                    <span>{emoji}</span>
                   </button>
-                ))}
-              </div>
+                );
+              })}
             </div>
 
-            {/* Nút gửi */}
-            <div className="flex items-center gap-2 pt-2">
+            <form onSubmit={handleReplyPhoto} className="flex items-center gap-1.5">
+              <div className="relative flex-1">
+                <input
+                  type="text"
+                  value={replyInput}
+                  onChange={(e) => setReplyInput(e.target.value)}
+                  placeholder={`Nhắn ${activePhoto.senderRole === myRole ? partnerName : activePhoto.senderName}...`}
+                  className="w-full py-2 pl-3.5 pr-8 rounded-full bg-white border border-rose-200 text-xs text-slate-800 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-rose-400"
+                />
+                <MessageCircle className="w-3.5 h-3.5 text-rose-400 absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+              </div>
+
               <button
-                type="button"
-                onClick={() => setShowCaptureModal(false)}
-                className="flex-1 py-2 rounded-full border border-slate-200 text-xs font-semibold text-slate-600 hover:bg-slate-50 transition"
-              >
-                Hủy
-              </button>
-              <button
-                type="button"
-                disabled={isSubmitting}
-                onClick={handleSendLocketPhoto}
-                className="flex-1 py-2 rounded-full bg-gradient-to-r from-rose-500 to-pink-500 hover:from-rose-600 hover:to-pink-600 text-white text-xs font-bold shadow-md transition disabled:opacity-50 flex items-center justify-center gap-1.5"
+                type="submit"
+                disabled={!replyInput.trim() || isReplying}
+                className="px-3.5 py-2 rounded-full bg-gradient-to-r from-rose-500 to-pink-500 text-white text-xs font-bold shadow-md disabled:opacity-40 flex items-center gap-1 cursor-pointer shrink-0"
               >
                 <Send className="w-3.5 h-3.5" />
-                <span>{isSubmitting ? 'Đang gửi...' : 'Gửi Tức Thì 🚀'}</span>
               </button>
-            </div>
-
+            </form>
           </div>
-        </div>
-      )}
+        )}
+      </div>
 
       {/* MODAL PHÓNG TO ẢNH LOCKET HIỆN TẠI */}
       {showZoomModal && activePhoto && (

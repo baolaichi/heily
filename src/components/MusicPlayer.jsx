@@ -175,7 +175,7 @@ export default function MusicPlayer({ autoTriggerPlay = false }) {
             <div className="flex items-center space-x-2 text-rose-600">
               <Disc className={`w-5 h-5 ${isPlaying ? 'animate-spin-slow' : ''}`} />
               <span className="text-xs font-semibold tracking-wider uppercase font-sans">
-                {showPlaylistView ? 'Danh Sách Nhạc' : 'Giai Điệu Tình Yêu'}
+                {showPlaylistView ? 'Danh Sách' : 'Nhạc Đôi Ta'}
               </span>
             </div>
             
@@ -215,15 +215,6 @@ export default function MusicPlayer({ autoTriggerPlay = false }) {
                 <div className="flex-1 min-w-0">
                   <p className="font-semibold text-slate-800 text-sm truncate">{currentTrack.title}</p>
                   <p className="text-xs text-rose-500 truncate">{currentTrack.artist}</p>
-                  <div className="flex items-center gap-1.5 mt-1 text-[11px] text-slate-400">
-                    <Sparkles className="w-3 h-3 text-rose-400" />
-                    <span>Bài {currentTrackIndex + 1}/{activePlaylist.length}</span>
-                    {currentTrack.isCustom && (
-                      <span className="text-[9px] bg-rose-100 text-rose-600 px-1.5 py-0.2 rounded-full font-semibold">
-                        Tải lên
-                      </span>
-                    )}
-                  </div>
                 </div>
               </div>
 

@@ -1,9 +1,9 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import confetti from 'canvas-confetti';
 import { CoupleProvider } from './context/CoupleContext';
 import Navbar from './components/Navbar';
 import LoveCounter from './components/LoveCounter';
-import RomanticGame from './components/RomanticGame';
+import LivePhotoWidget from './components/LivePhotoWidget';
 import MemoryTimeline from './components/MemoryTimeline';
 import TimeCapsule from './components/TimeCapsule';
 import CoupleBucketList from './components/CoupleBucketList';
@@ -18,16 +18,36 @@ import CoupleChat from './components/CoupleChat';
 import CosmicMultiverse from './components/CosmicMultiverse';
 
 function MainApp() {
-  const [activeTab, setActiveTab] = useState('home');
-  const [triggerAudioPlay, setTriggerAudioPlay] = useState(false);
+  const [activeTab, setActiveTab] = useState(() => {
+    if (typeof window !== 'undefined' && window.location.hash === '#locket') {
+      return 'locket';
+    }
+    return 'home';
+  });
+
+  useEffect(() => {
+    const handleHashChange = () => {
+      if (window.location.hash === '#locket') {
+        setActiveTab('locket');
+      } else if (activeTab === 'locket') {
+        setActiveTab('home');
+      }
+    };
+    window.addEventListener('hashchange', handleHashChange);
+    return () => window.removeEventListener('hashchange', handleHashChange);
+  }, [activeTab]);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    if (activeTab === 'locket' && window.location.hash !== '#locket') {
+      window.history.replaceState(null, '', '#locket');
+    } else if (activeTab !== 'locket' && window.location.hash === '#locket') {
+      window.history.replaceState(null, '', window.location.pathname + window.location.search);
+    }
+  }, [activeTab]);
   const [isAuthenticated, setIsAuthenticated] = useState(() => {
     return localStorage.getItem('heily_authenticated') === 'true';
   });
-
-  // Kích hoạt phát nhạc khi cô ấy hoàn thành trò chơi
-  const handleGameCompleted = () => {
-    setTriggerAudioPlay(true);
-  };
 
   // Nút bắn pháo hoa & gửi tim Tết
   const handleLoveClick = () => {
@@ -69,21 +89,22 @@ function MainApp() {
         {activeTab === 'home' && (
           <div className="animate-in fade-in duration-300">
             <LoveCounter 
-              onNavigateToGame={() => setActiveTab('game')} 
+              onNavigateToPlant={() => setActiveTab('plant')} 
               onNavigateToWishes={() => setActiveTab('wishes')}
+              onNavigateToLocket={() => setActiveTab('locket')}
             />
+          </div>
+        )}
+
+        {activeTab === 'locket' && (
+          <div className="animate-in fade-in duration-300 max-w-xl mx-auto py-1 sm:py-3">
+            <LivePhotoWidget onBackToHome={() => setActiveTab('home')} />
           </div>
         )}
 
         {activeTab === 'wishes' && (
           <div className="animate-in fade-in duration-300 h-full">
             <CosmicMultiverse onBackToHome={() => setActiveTab('home')} />
-          </div>
-        )}
-
-        {activeTab === 'game' && (
-          <div className="animate-in fade-in duration-300">
-            <RomanticGame onGameCompleted={handleGameCompleted} />
           </div>
         )}
 
@@ -130,7 +151,7 @@ function MainApp() {
       <CoupleChat />
 
       {/* Floating Music Widget */}
-      <MusicPlayer autoTriggerPlay={triggerAudioPlay} />
+      <MusicPlayer />
     </div>
   );
 }

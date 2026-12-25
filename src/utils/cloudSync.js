@@ -636,7 +636,7 @@ export function subscribeToGame(gameId, onStateChange) {
 
   try {
     es = new EventSource(sseUrl);
-    es.addEventListener('put', (event) => {
+    const handleGameEvent = (event) => {
       try {
         const payload = JSON.parse(event.data);
         if (!payload) return;
@@ -650,7 +650,9 @@ export function subscribeToGame(gameId, onStateChange) {
       } catch (e) {
         console.warn('Lỗi parse SSE game:', e);
       }
-    });
+    };
+    es.addEventListener('put', handleGameEvent);
+    es.addEventListener('patch', handleGameEvent);
 
     es.onerror = () => {};
   } catch (err) {

@@ -1,14 +1,13 @@
 import React, { useState, useEffect } from 'react';
 import {
   Heart, Sparkles, Gift, ArrowRight, Flame,
-  Edit3, Calendar, ChevronDown, ChevronUp, Plus, Clock, Music, Play
+  Edit3, Calendar, ChevronDown, ChevronUp, Plus, Clock, Music, Play, Camera
 } from 'lucide-react';
 import { useCouple } from '../context/CoupleContext';
 import { formatVietnameseFull, formatVietnameseShort } from '../utils/dateUtils';
 import AvatarStatusModal from './AvatarStatusModal';
-import LivePhotoWidget from './LivePhotoWidget';
 
-export default function LoveCounter({ onNavigateToGame, onNavigateToWishes }) {
+export default function LoveCounter({ onNavigateToPlant, onNavigateToWishes, onNavigateToLocket }) {
   const { coupleData, setIsSettingsOpen, getClosestEvent, playTrackDirectly, myRole } = useCouple();
   const [showAllEvents, setShowAllEvents] = useState(false);
   const [isStatusModalOpen, setIsStatusModalOpen] = useState(false);
@@ -174,11 +173,8 @@ export default function LoveCounter({ onNavigateToGame, onNavigateToWishes }) {
               </span>
             </div>
             <h3 className="mt-2 sm:mt-3 font-serif font-bold text-slate-800 text-xs sm:text-base md:text-lg truncate max-w-[100px] sm:max-w-none">
-              {coupleData.boy.name}
+              {coupleData.boy.nickname || coupleData.boy.name}
             </h3>
-            <span className="text-[10px] sm:text-xs text-rose-500 font-medium truncate max-w-[100px] sm:max-w-none">
-              {coupleData.boy.nickname}
-            </span>
           </div>
 
           {/* Trái tim kết nối */}
@@ -187,9 +183,6 @@ export default function LoveCounter({ onNavigateToGame, onNavigateToWishes }) {
               <Heart className="w-8 h-8 sm:w-11 sm:h-11 md:w-14 md:h-14 text-rose-500 fill-rose-500 animate-pulse-gentle drop-shadow-md" />
               <Sparkles className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-amber-400 absolute -top-1 -right-1 sm:-right-2 animate-bounce" />
             </div>
-            <span className="mt-1 sm:mt-2 text-[9px] sm:text-xs font-semibold px-2 sm:px-3 py-0.5 sm:py-1 bg-rose-100/90 text-rose-700 rounded-full shadow-xs">
-              In Love
-            </span>
           </div>
 
           {/* Cô gái */}
@@ -249,33 +242,20 @@ export default function LoveCounter({ onNavigateToGame, onNavigateToWishes }) {
               </span>
             </div>
             <h3 className="mt-2 sm:mt-3 font-serif font-bold text-slate-800 text-xs sm:text-base md:text-lg truncate max-w-[100px] sm:max-w-none">
-              {coupleData.girl.name}
+              {coupleData.girl.nickname || coupleData.girl.name}
             </h3>
-            <span className="text-[10px] sm:text-xs text-rose-500 font-medium truncate max-w-[100px] sm:max-w-none">
-              {coupleData.girl.nickname}
-            </span>
           </div>
         </div>
 
-        {/* Nút bấm nhanh Tùy chỉnh ngày yêu & Avatar */}
-        <div className="mb-3 sm:mb-4">
+        {/* Nút bấm nhanh Tùy chỉnh */}
+        <div className="mb-2">
           <button
             onClick={() => setIsSettingsOpen(true)}
-            className="inline-flex items-center space-x-1.5 px-3 py-1 sm:px-3.5 sm:py-1.5 rounded-full bg-white/90 hover:bg-rose-50 border border-rose-200 shadow-xs text-[11px] sm:text-xs font-medium text-rose-600 hover:text-rose-700 transition active:scale-95"
+            className="inline-flex items-center space-x-1.5 px-3 py-1 rounded-full bg-white/90 hover:bg-rose-50 border border-rose-200 shadow-xs text-[11px] font-medium text-rose-600 transition active:scale-95"
           >
-            <Edit3 className="w-3 h-3 sm:w-3.5 sm:h-3.5" />
-            <span>Tùy chỉnh thông tin</span>
+            <Edit3 className="w-3 h-3" />
+            <span>Sửa thông tin</span>
           </button>
-        </div>
-
-        {/* Romantic Quote */}
-        <div className="max-w-xl mx-auto px-2 sm:px-4">
-          <p className="font-serif italic text-slate-700 text-xs sm:text-base md:text-lg leading-relaxed">
-            "{coupleData.romanticQuote.text}"
-          </p>
-          <p className="mt-1 sm:mt-2 text-[11px] sm:text-sm font-cursive text-rose-500 tracking-wider">
-            — {coupleData.romanticQuote.author} —
-          </p>
         </div>
       </div>
 
@@ -284,33 +264,23 @@ export default function LoveCounter({ onNavigateToGame, onNavigateToWishes }) {
         <div className="absolute top-0 right-0 translate-x-8 -translate-y-8 w-32 sm:w-40 h-32 sm:h-40 bg-pink-100/60 rounded-full blur-2xl pointer-events-none" />
 
         <div className="text-center mb-4 sm:mb-6">
-          <div className="inline-flex items-center space-x-1.5 bg-rose-50 px-3 py-1 rounded-full border border-rose-200 mb-1.5">
-            <Flame className="w-3.5 h-3.5 text-rose-500 animate-bounce" />
-            <span className="text-[10px] sm:text-xs font-semibold text-rose-700 tracking-wide uppercase">
-              Chúng Mình Đã Yêu Nhau Được
-            </span>
-          </div>
-
-          <h2 className="text-3xl sm:text-4xl md:text-5xl font-serif font-bold text-rose-600 mt-1">
+          <h2 className="text-3xl sm:text-4xl md:text-5xl font-serif font-bold text-rose-600">
             {elapsed.days} <span className="text-base sm:text-xl md:text-2xl font-sans font-normal text-slate-600">Ngày</span>
           </h2>
 
-          {/* HIỂN THỊ NGÀY BẮT ĐẦU YÊU NHAU THEO TIẾNG VIỆT */}
-          <div className="mt-2.5 inline-flex items-center space-x-1.5 px-3 sm:px-4 py-1 sm:py-1.5 bg-gradient-to-r from-rose-50 via-pink-50 to-rose-50 rounded-2xl sm:rounded-full border border-rose-200/90 text-[10px] sm:text-xs md:text-sm font-medium text-slate-700 shadow-xs max-w-full text-center">
+          <div className="mt-2 inline-flex items-center space-x-1.5 px-3 py-1 bg-rose-50 rounded-full border border-rose-200/90 text-[11px] sm:text-xs font-medium text-slate-600">
             <Calendar className="w-3.5 h-3.5 text-rose-500 shrink-0" />
-            <span>
-              Khởi đầu từ: <strong className="text-rose-600 font-semibold">{formatVietnameseFull(coupleData.startDate)}</strong>
-            </span>
+            <span>{formatVietnameseFull(coupleData.startDate)}</span>
           </div>
         </div>
 
         {/* Time Units Grid (Days, Hours, Minutes, Seconds) */}
         <div className="grid grid-cols-4 gap-1.5 sm:gap-3 md:gap-4 max-w-xl mx-auto">
           {[
-            { value: elapsed.days, label: 'Ngày', sub: 'Hạnh phúc' },
-            { value: String(elapsed.hours).padStart(2, '0'), label: 'Giờ', sub: 'Thương nhớ' },
-            { value: String(elapsed.minutes).padStart(2, '0'), label: 'Phút', sub: 'Ngọt ngào' },
-            { value: String(elapsed.seconds).padStart(2, '0'), label: 'Giây', sub: 'Bên nhau' },
+            { value: elapsed.days, label: 'Ngày' },
+            { value: String(elapsed.hours).padStart(2, '0'), label: 'Giờ' },
+            { value: String(elapsed.minutes).padStart(2, '0'), label: 'Phút' },
+            { value: String(elapsed.seconds).padStart(2, '0'), label: 'Giây' },
           ].map((item, index) => (
             <div
               key={index}
@@ -322,76 +292,67 @@ export default function LoveCounter({ onNavigateToGame, onNavigateToWishes }) {
               <div className="text-[10px] sm:text-xs md:text-sm font-semibold text-rose-500 mt-0.5">
                 {item.label}
               </div>
-              <div className="hidden sm:block text-[9px] md:text-[10px] text-slate-400 font-light mt-0.5">
-                {item.sub}
-              </div>
             </div>
           ))}
         </div>
+      </div>
 
-        {/* Milestone Quick Stats */}
-        <div className="mt-5 sm:mt-8 pt-4 sm:pt-6 border-t border-rose-100 grid grid-cols-3 gap-2 text-center">
-          <div className="p-1 sm:p-2">
-            <p className="text-[10px] sm:text-xs text-slate-500">Tổng giờ yêu</p>
-            <p className="text-xs sm:text-base md:text-lg font-bold text-slate-800 font-serif">
-              {(elapsed.days * 24 + elapsed.hours).toLocaleString()}h
-            </p>
+      {/* 📸 LOCKET ĐÔI TA */}
+      <div
+        onClick={onNavigateToLocket}
+        className="glass-card rounded-2xl sm:rounded-3xl p-4 sm:p-5 border border-rose-200/90 bg-gradient-to-r from-white via-rose-50/80 to-pink-50/80 shadow-md hover:shadow-xl hover:scale-[1.01] transition-all cursor-pointer group"
+      >
+        <div className="flex items-center justify-between gap-3">
+          <div className="flex items-center space-x-3">
+            <div className="w-10 h-10 sm:w-12 sm:h-12 rounded-2xl bg-gradient-to-tr from-rose-500 to-pink-500 text-white flex items-center justify-center shadow-md shadow-rose-200 shrink-0 group-hover:scale-105 transition">
+              <Camera className="w-5 h-5" />
+            </div>
+            <h4 className="font-serif font-bold text-slate-800 text-sm sm:text-base">
+              Locket Đôi Ta 📸
+            </h4>
           </div>
-          <div className="p-1 sm:p-2">
-            <p className="text-[10px] sm:text-xs text-slate-500">Nụ hôn & ôm</p>
-            <p className="text-xs sm:text-base md:text-lg font-bold text-rose-500 font-serif">
-              Vô Tận ∞
-            </p>
-          </div>
-          <div className="p-1 sm:p-2">
-            <p className="text-[10px] sm:text-xs text-slate-500">Lời ước nguyện</p>
-            <p className="text-xs sm:text-base md:text-lg font-bold text-slate-800 font-serif truncate">
-              Mãi Một Lòng
-            </p>
-          </div>
+
+          <button
+            type="button"
+            className="shrink-0 inline-flex items-center gap-1.5 px-4 py-2 rounded-full bg-gradient-to-r from-rose-500 to-pink-500 text-white text-xs font-semibold shadow-md pointer-events-none"
+          >
+            <span>Mở</span>
+            <ArrowRight className="w-3.5 h-3.5" />
+          </button>
         </div>
       </div>
 
-      {/* 📸 LIVE PHOTO WIDGET (PHONG CÁCH LOCKET - GỬI ẢNH TỨC THÌ) */}
-      <LivePhotoWidget />
-
       {/* HIGHLIGHT: SỰ KIỆN GẦN NHẤT */}
-      <div className="glass-card rounded-2xl sm:rounded-3xl p-3.5 sm:p-6 md:p-7 border border-rose-200/90 bg-gradient-to-r from-rose-50/90 via-pink-50/80 to-rose-50/90 shadow-md relative">
+      <div className="glass-card rounded-2xl sm:rounded-3xl p-3.5 sm:p-6 border border-rose-200/90 bg-gradient-to-r from-rose-50/90 via-pink-50/80 to-rose-50/90 shadow-md relative">
         <div className="flex flex-col sm:flex-row items-center justify-between gap-3 sm:gap-5 text-center sm:text-left">
 
           <div className="flex items-center space-x-3 w-full sm:w-auto">
-            <div className="w-11 h-11 sm:w-14 sm:h-14 rounded-2xl bg-gradient-to-tr from-rose-500 to-pink-500 text-white flex items-center justify-center text-xl sm:text-2xl shadow-md shadow-rose-200 shrink-0">
-              {closestEvent.icon || "🎁"}
+            <div className="w-10 h-10 sm:w-12 sm:h-12 rounded-2xl bg-gradient-to-tr from-rose-500 to-pink-500 text-white flex items-center justify-center text-xl shadow-md shrink-0">
+              {closestEvent.icon || '🎁'}
             </div>
             <div className="min-w-0 flex-1 text-left">
-              <div className="flex items-center space-x-1.5 flex-wrap">
-                <span className="text-[10px] sm:text-[11px] font-bold uppercase tracking-wider text-rose-600 bg-rose-100 px-2 py-0.5 rounded-full flex items-center gap-1">
-                  <Clock className="w-2.5 h-2.5 sm:w-3 sm:h-3" />
-                  Sự Kiện Gần Nhất
-                </span>
-              </div>
-              <h4 className="text-sm sm:text-lg md:text-2xl font-serif font-bold text-slate-800 mt-0.5 truncate">
+              <h4 className="text-sm sm:text-lg font-serif font-bold text-slate-800 truncate">
                 {closestEvent.title}
               </h4>
-              <p className="text-[11px] sm:text-xs text-slate-500 line-clamp-1">
-                {closestEvent.description}
-              </p>
+              <span className="text-[11px] text-rose-600 font-medium">
+                {formatVietnameseShort(closestEvent.date)}
+              </span>
             </div>
           </div>
 
           {/* Countdown Unit Boxes */}
-          <div className="flex items-center justify-center space-x-1 sm:space-x-2 shrink-0 w-full sm:w-auto mt-1 sm:mt-0">
+          <div className="flex items-center justify-center space-x-1 sm:space-x-2 shrink-0 w-full sm:w-auto">
             {[
               { val: countdown.days, label: 'Ngày' },
               { val: countdown.hours, label: 'Giờ' },
               { val: countdown.minutes, label: 'Phút' },
               { val: countdown.seconds, label: 'Giây' },
             ].map((c, i) => (
-              <div key={i} className="bg-white/95 px-1.5 sm:px-3 py-1.5 sm:py-2 rounded-xl sm:rounded-2xl text-center shadow-xs border border-rose-100 min-w-[42px] sm:min-w-[54px]">
-                <span className="block text-xs sm:text-base md:text-xl font-bold text-rose-600 font-serif">
+              <div key={i} className="bg-white/95 px-2 sm:px-3 py-1.5 rounded-xl text-center shadow-xs border border-rose-100 min-w-[44px] sm:min-w-[52px]">
+                <span className="block text-xs sm:text-base font-bold text-rose-600 font-serif">
                   {c.val}
                 </span>
-                <span className="block text-[8.5px] sm:text-[10px] text-slate-500 font-sans font-medium">
+                <span className="block text-[9px] text-slate-500 font-medium">
                   {c.label}
                 </span>
               </div>
@@ -400,21 +361,21 @@ export default function LoveCounter({ onNavigateToGame, onNavigateToWishes }) {
         </div>
 
         {/* Toggle View All Events Button */}
-        <div className="mt-3 sm:mt-4 pt-3 border-t border-rose-200/70 flex items-center justify-between text-xs">
+        <div className="mt-3 pt-2.5 border-t border-rose-200/70 flex items-center justify-between text-xs">
           <button
             onClick={() => setShowAllEvents(!showAllEvents)}
-            className="font-semibold text-rose-600 hover:text-rose-700 flex items-center space-x-1 text-[11px] sm:text-xs transition"
+            className="font-semibold text-rose-600 hover:text-rose-700 flex items-center space-x-1 text-[11px] transition"
           >
-            <span>{showAllEvents ? 'Thu gọn' : `Xem tất cả ${allEventsSorted.length} sự kiện`}</span>
+            <span>{showAllEvents ? 'Thu gọn' : `Tất cả (${allEventsSorted.length})`}</span>
             {showAllEvents ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
           </button>
 
           <button
             onClick={() => setIsSettingsOpen(true)}
-            className="text-[11px] sm:text-xs font-semibold text-slate-600 hover:text-rose-600 flex items-center space-x-1 bg-white/80 hover:bg-white px-2.5 py-1 rounded-full border border-rose-100 transition shadow-xs"
+            className="text-[11px] font-semibold text-slate-600 hover:text-rose-600 flex items-center space-x-1 bg-white/80 px-2.5 py-1 rounded-full border border-rose-100 transition"
           >
             <Plus className="w-3 h-3 text-rose-500" />
-            <span>Thêm sự kiện</span>
+            <span>Thêm</span>
           </button>
         </div>
 
@@ -429,7 +390,7 @@ export default function LoveCounter({ onNavigateToGame, onNavigateToWishes }) {
               return (
                 <div
                   key={item.id}
-                  className={`p-2.5 sm:p-3.5 rounded-xl sm:rounded-2xl border transition-all ${isItemClosest
+                  className={`p-2.5 rounded-xl border transition-all ${isItemClosest
                       ? 'bg-rose-100/90 border-rose-300 ring-2 ring-rose-200 shadow-xs'
                       : isPast
                         ? 'bg-slate-50/70 border-slate-200 opacity-60'
@@ -437,18 +398,15 @@ export default function LoveCounter({ onNavigateToGame, onNavigateToWishes }) {
                     }`}
                 >
                   <div className="flex items-center justify-between mb-1">
-                    <span className="text-lg">{item.icon || '💖'}</span>
+                    <span className="text-base">{item.icon || '💖'}</span>
                     <span className={`text-[9px] font-bold px-1.5 py-0.2 rounded-full ${isItemClosest ? 'bg-rose-500 text-white' : 'bg-slate-100 text-slate-600'
                       }`}>
                       {isItemClosest ? 'Gần nhất' : formatVietnameseShort(item.date)}
                     </span>
                   </div>
-                  <h5 className="font-serif font-bold text-slate-800 text-xs sm:text-sm truncate">
+                  <h5 className="font-serif font-bold text-slate-800 text-xs truncate">
                     {item.title}
                   </h5>
-                  <p className="text-[10px] text-slate-500 line-clamp-1 mt-0.5">
-                    {item.description}
-                  </p>
                 </div>
               );
             })}
@@ -457,58 +415,40 @@ export default function LoveCounter({ onNavigateToGame, onNavigateToWishes }) {
       </div>
 
       {/* Special Gifts & Romantic Interactive Portals */}
-      <div className="space-y-3 pt-2">
-        {/* Tết Fireworks & New Year Wishes Banner */}
-        <div 
+      <div className="space-y-3 pt-1">
+        {/* Tết Fireworks Banner */}
+        <div
           onClick={onNavigateToWishes}
-          className="relative overflow-hidden rounded-3xl p-5 sm:p-6 text-white cursor-pointer group shadow-xl transition-all duration-300 hover:scale-[1.02] border border-amber-400/50"
+          className="relative overflow-hidden rounded-3xl p-4 sm:p-5 text-white cursor-pointer group shadow-xl transition-all duration-300 hover:scale-[1.02] border border-amber-400/50"
           style={{
             background: 'radial-gradient(circle at 80% 20%, #7f1d1d 0%, #450a0a 58%, #1a0308 100%)'
           }}
         >
-          {/* Background shimmering particles decoration */}
-          <div className="absolute -top-10 -right-10 w-36 h-36 bg-amber-400/25 rounded-full blur-2xl group-hover:scale-150 transition-transform duration-700"></div>
-          <div className="absolute -bottom-10 -left-10 w-36 h-36 bg-rose-500/25 rounded-full blur-2xl group-hover:scale-150 transition-transform duration-700"></div>
-
-          <div className="relative z-10 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
-            <div className="space-y-1">
-              <div className="flex items-center gap-2">
-                <span className="px-2.5 py-0.5 rounded-full bg-amber-500/25 border border-amber-300/50 text-[10px] font-bold text-amber-200 tracking-wider uppercase">
-                  🎆 Sự Kiện Tết Sum Vầy 🌸🧧
-                </span>
-                <span className="text-yellow-300 text-xs animate-spin">✨</span>
-              </div>
-              <h4 className="text-lg sm:text-xl font-serif font-bold text-amber-100 flex items-center gap-2">
-                Màn Pháo Hoa Giao Thừa &amp; Lời Chúc Năm Mới
-              </h4>
-              <p className="text-xs text-rose-100/85 max-w-lg">
-                Ngắm pháo hoa rực rỡ đón năm mới 🎆 • Mở bao lì xì lời chúc sang năm mới 🧧 • Hoa đào &amp; ngàn lời chúc 360° 🌸
-              </p>
-            </div>
+          <div className="relative z-10 flex items-center justify-between gap-3">
+            <h4 className="text-sm sm:text-lg font-serif font-bold text-amber-100 flex items-center gap-2">
+              <span>🎆</span>
+              <span>Pháo Hoa &amp; Lời Chúc Tết</span>
+            </h4>
 
             <button
               type="button"
-              className="shrink-0 px-5 py-2.5 rounded-full bg-gradient-to-r from-red-600 via-rose-500 to-amber-500 text-white font-semibold text-xs tracking-wider uppercase shadow-lg shadow-red-600/40 group-hover:shadow-amber-400/40 flex items-center gap-2 border border-amber-200/50 transition-all pointer-events-none"
+              className="shrink-0 px-4 py-2 rounded-full bg-gradient-to-r from-red-600 via-rose-500 to-amber-500 text-white font-semibold text-xs uppercase shadow-lg border border-amber-200/50 pointer-events-none"
             >
-              <span>Xem Pháo Hoa</span>
-              <ArrowRight className="w-3.5 h-3.5 group-hover:translate-x-1 transition" />
+              Mở ➔
             </button>
           </div>
         </div>
 
-        {/* CTA To Romantic Game */}
+        {/* CTA To Peach Tree Garden & Games */}
         <div className="text-center pt-1">
           <button
-            onClick={onNavigateToGame}
-            className="group inline-flex items-center space-x-2 sm:space-x-3 px-6 sm:px-8 py-3 bg-gradient-to-r from-rose-500/90 via-pink-500/90 to-rose-600/90 text-white rounded-full font-semibold shadow-md shadow-rose-300/50 hover:scale-105 active:scale-95 transition-all text-xs sm:text-sm border border-white/20"
+            onClick={onNavigateToPlant}
+            className="group inline-flex items-center space-x-2 px-6 py-3 bg-gradient-to-r from-rose-500/90 via-pink-500/90 to-amber-500/90 text-white rounded-full font-semibold shadow-md shadow-rose-300/50 hover:scale-105 active:scale-95 transition-all text-xs sm:text-sm border border-white/20"
           >
-            <Sparkles className="w-4 h-4 text-yellow-200 group-hover:rotate-12 transition" />
-            <span>Chơi Mini Game "Hành Trình Yêu Thương"</span>
-            <ArrowRight className="w-4 h-4 group-hover:translate-x-1 transition" />
+            <Sparkles className="w-4 h-4 text-yellow-200" />
+            <span>Vào Vườn Đào 3D 🌸</span>
+            <ArrowRight className="w-4 h-4" />
           </button>
-          <p className="mt-1.5 text-[11px] text-slate-500 font-light">
-            Vượt qua 4 trạm thử thách để mở khóa điều bất ngờ 💌
-          </p>
         </div>
       </div>
 

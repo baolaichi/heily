@@ -51,6 +51,7 @@ class SoundFX {
   constructor() {
     this.ctx = null;
     this.isMuted = false;
+    this.noiseBuffer = null;
   }
 
   init() {
@@ -63,6 +64,27 @@ class SoundFX {
     if (this.ctx && this.ctx.state === 'suspended') {
       this.ctx.resume();
     }
+    if (this.ctx && !this.noiseBuffer) {
+      const sampleRate = this.ctx.sampleRate;
+      const length = sampleRate * 1.5;
+      const buffer = this.ctx.createBuffer(1, length, sampleRate);
+      const data = buffer.getChannelData(0);
+      for (let i = 0; i < length; i++) {
+        data[i] = Math.random() * 2 - 1;
+      }
+      this.noiseBuffer = buffer;
+    }
+  }
+
+  createOutputNode(pan = 0) {
+    if (!this.ctx) return null;
+    if (typeof this.ctx.createStereoPanner === 'function') {
+      const panner = this.ctx.createStereoPanner();
+      panner.pan.setValueAtTime(Math.max(-0.9, Math.min(0.9, pan)), this.ctx.currentTime);
+      panner.connect(this.ctx.destination);
+      return panner;
+    }
+    return this.ctx.destination;
   }
 
   playChimes() {
@@ -77,7 +99,7 @@ class SoundFX {
       osc.type = 'sine';
       osc.frequency.setValueAtTime(freq, now + idx * 0.08);
       gain.gain.setValueAtTime(0, now + idx * 0.08);
-      gain.gain.linearRampToValueAtTime(0.16, now + idx * 0.08 + 0.02);
+      gain.gain.linearRampToValueAtTime(0.14, now + idx * 0.08 + 0.02);
       gain.gain.exponentialRampToValueAtTime(0.0001, now + idx * 0.08 + 1.2);
       osc.connect(gain);
       gain.connect(this.ctx.destination);
@@ -86,22 +108,99 @@ class SoundFX {
     });
   }
 
-  playFireworkBurst() {
+  // Tiếng pháo bay vút lên trời ("vút...")
+  playFireworkLaunch(pan = 0) {
     if (this.isMuted) return;
     this.init();
-    if (!this.ctx) return;
+    if (!this.ctx || !this.noiseBuffer) return;
+
     const now = this.ctx.currentTime;
-    const osc = this.ctx.createOscillator();
+    const out = this.createOutputNode(pan);
+
+    const src = this.ctx.createBufferSource();
+    src.buffer = this.noiseBuffer;
+
+    const filter = this.ctx.createBiquadFilter();
+    filter.type = 'bandpass';
+    filter.Q.setValueAtTime(4.5, now);
+    filter.frequency.setValueAtTime(340, now);
+    filter.frequency.exponentialRampToValueAtTime(1750, now + 0.34);
+
     const gain = this.ctx.createGain();
-    osc.type = 'triangle';
-    osc.frequency.setValueAtTime(220 + Math.random() * 140, now);
-    osc.frequency.exponentialRampToValueAtTime(48, now + 0.22);
-    gain.gain.setValueAtTime(0.16, now);
-    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.25);
-    osc.connect(gain);
-    gain.connect(this.ctx.destination);
-    osc.start(now);
-    osc.stop(now + 0.26);
+    gain.gain.setValueAtTime(0.001, now);
+    gain.gain.linearRampToValueAtTime(0.055, now + 0.08);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.36);
+
+    src.connect(filter);
+    filter.connect(gain);
+    gain.connect(out);
+    src.start(now);
+    src.stop(now + 0.38);
+  }
+
+  // Tiếng pháo hoa nổ: Bass trầm vang + bung khí + đuôi lách tách râm ran
+  playFireworkBurst(pan = 0) {
+    if (this.isMuted) return;
+    this.init();
+    if (!this.ctx || !this.noiseBuffer) return;
+
+    const now = this.ctx.currentTime;
+    const out = this.createOutputNode(pan);
+
+    // 1. Tiếng nổ trầm ấm (Deep Boom)
+    const boomOsc = this.ctx.createOscillator();
+    const boomGain = this.ctx.createGain();
+    boomOsc.type = 'sine';
+    boomOsc.frequency.setValueAtTime(130 + Math.random() * 25, now);
+    boomOsc.frequency.exponentialRampToValueAtTime(32, now + 0.38);
+    boomGain.gain.setValueAtTime(0.28, now);
+    boomGain.gain.exponentialRampToValueAtTime(0.001, now + 0.42);
+    boomOsc.connect(boomGain);
+    boomGain.connect(out);
+    boomOsc.start(now);
+    boomOsc.stop(now + 0.44);
+
+    // 2. Tiếng bung pháo trên không (Air Burst)
+    const burstSrc = this.ctx.createBufferSource();
+    burstSrc.buffer = this.noiseBuffer;
+    const burstFilter = this.ctx.createBiquadFilter();
+    burstFilter.type = 'bandpass';
+    burstFilter.Q.setValueAtTime(0.9, now);
+    burstFilter.frequency.setValueAtTime(1100, now);
+    burstFilter.frequency.exponentialRampToValueAtTime(220, now + 0.35);
+
+    const burstGain = this.ctx.createGain();
+    burstGain.gain.setValueAtTime(0.22, now);
+    burstGain.gain.exponentialRampToValueAtTime(0.001, now + 0.36);
+
+    burstSrc.connect(burstFilter);
+    burstFilter.connect(burstGain);
+    burstGain.connect(out);
+    burstSrc.start(now);
+    burstSrc.stop(now + 0.38);
+
+    // 3. Đuôi nổ lách tách râm ran (Sparkling Crackles)
+    const crackleCount = 7 + Math.floor(Math.random() * 5);
+    for (let i = 0; i < crackleCount; i++) {
+      const delay = 0.14 + Math.random() * 0.62;
+      const t = now + delay;
+      const crackSrc = this.ctx.createBufferSource();
+      crackSrc.buffer = this.noiseBuffer;
+
+      const hp = this.ctx.createBiquadFilter();
+      hp.type = 'highpass';
+      hp.frequency.setValueAtTime(2400 + Math.random() * 2600, t);
+
+      const cGain = this.ctx.createGain();
+      cGain.gain.setValueAtTime(0.001, t);
+      cGain.gain.linearRampToValueAtTime(0.055 + Math.random() * 0.04, t + 0.006);
+      cGain.gain.exponentialRampToValueAtTime(0.0008, t + 0.055);
+
+      crackSrc.connect(hp);
+      hp.connect(cGain);
+      cGain.connect(out);
+      crackSrc.start(t, Math.random() * 0.4, 0.07);
+    }
   }
 
   playPop() {
@@ -281,7 +380,8 @@ export default function CosmicMultiverse({ onBackToHome }) {
     }));
 
     const explode = (x, y, baseColor) => {
-      sfx.playFireworkBurst();
+      const pan = width > 0 ? (x / width) * 2 - 1 : 0;
+      sfx.playFireworkBurst(pan);
       const count = 48 + Math.floor(Math.random() * 28);
       const secondaryColor = palette[Math.floor(Math.random() * palette.length)];
       for (let i = 0; i < count; i++) {
@@ -305,6 +405,8 @@ export default function CosmicMultiverse({ onBackToHome }) {
       const destX = targetX ?? width * (0.15 + Math.random() * 0.7);
       const destY = targetY ?? height * (0.15 + Math.random() * 0.42);
       const travelSteps = 26 + Math.floor(Math.random() * 12);
+      const pan = width > 0 ? (startX / width) * 2 - 1 : 0;
+      sfx.playFireworkLaunch(pan);
       rockets.push({
         x: startX,
         y: height + 10,
@@ -1001,15 +1103,8 @@ export default function CosmicMultiverse({ onBackToHome }) {
               </div>
               <div>
                 <h2 className="text-[10px] sm:text-xs tracking-[0.12em] uppercase text-amber-200 font-cinzel font-bold">
-                  Tết Sum Vầy • Hoa Đào &amp; Pháo Hoa 🌸
+                  Tết Đôi Ta 🎆
                 </h2>
-                <p className="text-[8px] sm:text-[9px] text-rose-200/75 tracking-wider">
-                  {stage === 1
-                    ? 'Phần I: Màn Pháo Hoa Đón Năm Mới 🎆'
-                    : stage === 2
-                    ? 'Phần II: Mở Lì Xì Lời Chúc Năm Mới 🧧'
-                    : 'Phần III: Ngàn Lời Chúc Năm Mới 360° ✨'}
-                </p>
               </div>
             </div>
 
@@ -1064,25 +1159,13 @@ export default function CosmicMultiverse({ onBackToHome }) {
                 className="absolute inset-0 w-full h-full z-10 cursor-crosshair"
               />
 
-              <div className="relative z-20 text-center pointer-events-none mt-2 space-y-1">
-                <span className="inline-block text-[9px] sm:text-[11px] uppercase tracking-[0.2em] text-amber-300 font-cinzel bg-red-950/60 px-3 py-0.5 rounded-full border border-amber-400/40">
-                  🎆 Chúc Mừng Năm Mới 🎆
-                </span>
+              <div className="relative z-20 text-center pointer-events-none mt-2">
                 <h3 className="text-lg sm:text-2xl font-serif italic gold-glow text-amber-100">
-                  Khoảnh Khắc Giao Thừa Của Đôi Ta
+                  🎆 Chúc Mừng Năm Mới 🎆
                 </h3>
-                <p className="text-[10px] sm:text-xs text-rose-100/85">
-                  Chạm bất kỳ đâu lên bầu trời để bắn thêm pháo hoa hoa đào rực rỡ 🌸
-                </p>
               </div>
 
               <div className="relative z-20 flex flex-col items-center gap-2">
-                {fireworkSecondsLeft > 0 && (
-                  <span className="text-[10px] sm:text-xs text-amber-200/90 bg-black/45 px-3 py-1 rounded-full border border-amber-400/30 backdrop-blur-xs">
-                    ✨ Đang bắn pháo hoa chào năm mới... ({fireworkSecondsLeft}s)
-                  </span>
-                )}
-
                 <div className="flex flex-wrap items-center justify-center gap-2">
                   <button
                     type="button"
@@ -1090,7 +1173,7 @@ export default function CosmicMultiverse({ onBackToHome }) {
                     className="flex items-center gap-1.5 px-3.5 py-2 rounded-full bg-red-950/80 hover:bg-red-900/90 text-amber-200 border border-amber-400/45 text-xs font-semibold shadow-lg transition cursor-pointer"
                   >
                     <Flame className="w-3.5 h-3.5 text-amber-300" />
-                    <span>Bắn Thêm Pháo Hoa 🎆</span>
+                    <span>Pháo Hoa 🎆</span>
                   </button>
 
                   <button
@@ -1100,7 +1183,7 @@ export default function CosmicMultiverse({ onBackToHome }) {
                       fireworkSecondsLeft === 0 ? 'animate-bounce scale-105' : 'hover:scale-105'
                     }`}
                   >
-                    <span>🧧 Mở Lời Chúc Sang Năm Mới</span>
+                    <span>🧧 Mở Lời Chúc</span>
                     <ArrowRight className="w-3.5 h-3.5" />
                   </button>
                 </div>
@@ -1112,15 +1195,9 @@ export default function CosmicMultiverse({ onBackToHome }) {
           {stage === 2 && (
             <div className="relative z-30 flex flex-col items-center justify-center h-full px-2 pt-10 pb-3 animate-in fade-in duration-700">
               <div className="text-center mb-1">
-                <span className="text-[9px] sm:text-[11px] uppercase tracking-[0.15em] text-amber-300 font-cinzel">
-                  🧧 Lời Chúc Sang Năm Mới 🌸
-                </span>
-                <h3 className="text-sm sm:text-xl font-serif italic gold-glow text-amber-100 mt-0.5">
-                  Gửi {letterToName} Yêu Thương
+                <h3 className="text-sm sm:text-xl font-serif italic gold-glow text-amber-100">
+                  🧧 Gửi {letterToName}
                 </h3>
-                <p className="text-[9px] sm:text-[11px] text-rose-100/80">
-                  Sau màn pháo hoa rực rỡ, hãy mở bao lì xì đọc lời chúc năm mới dành riêng cho em nhé!
-                </p>
               </div>
 
               <div

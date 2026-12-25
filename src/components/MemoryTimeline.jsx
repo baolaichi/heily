@@ -128,19 +128,13 @@ export default function MemoryTimeline() {
         onSaveMemory={handleAddMemory}
       />
 
-      {/* Header & Subtitle */}
-      <div className="text-center space-y-3">
-        <div className="inline-flex items-center space-x-2 bg-rose-100/80 px-4 py-1.5 rounded-full text-rose-700 text-xs font-semibold">
-          <Camera className="w-4 h-4 text-rose-500" />
-          <span>Nhật Ký Tình Yêu Của Hai Đứa</span>
-        </div>
-
+      {/* Header */}
+      <div className="text-center space-y-2">
         <h2 className="text-2xl md:text-4xl font-serif font-bold text-slate-800">
-          Kỷ Niệm Của Tụi Mình 📸🎬
+          Kỷ Niệm Đôi Ta 📸🎬
         </h2>
-        
-        <p className="text-sm md:text-base text-slate-600 max-w-md mx-auto">
-          Tự do viết tiếp những câu chuyện, tải lên ảnh và video đáng nhớ nhất của chúng mình!
+        <p className="text-xs sm:text-sm text-slate-500">
+          Ảnh &amp; video kỷ niệm của tụi mình 💕
         </p>
 
         {/* Nút Viết Kỷ Niệm Mới & Switcher */}
@@ -221,12 +215,12 @@ export default function MemoryTimeline() {
           <div className="w-16 h-16 sm:w-20 sm:h-20 mx-auto rounded-full bg-rose-100 flex items-center justify-center text-3xl sm:text-4xl shadow-inner">
             📷
           </div>
-          <div className="space-y-1.5">
+          <div className="space-y-1">
             <h3 className="font-serif font-bold text-lg sm:text-2xl text-slate-800">
-              Chưa có kỷ niệm nào được lưu
+              Chưa có kỷ niệm nào
             </h3>
-            <p className="text-xs sm:text-sm text-slate-500 leading-relaxed max-w-sm mx-auto">
-              Hành trình tình yêu của hai bạn bắt đầu từ đây! Sắp tới 20/10 hay những buổi hẹn hò, đi chơi, hãy chụp ảnh, quay video và bấm nút bên dưới để lưu giữ khoảnh khắc ngọt ngào nhé 💕
+            <p className="text-xs sm:text-sm text-slate-500">
+              Bấm nút bên dưới để lưu khoảnh khắc đầu tiên nhé 💕
             </p>
           </div>
           <button
