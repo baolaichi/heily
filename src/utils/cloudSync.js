@@ -8,6 +8,27 @@
 import { coupleConfig } from '../data/config';
 
 const FIREBASE_URL_KEY = 'heily_firebase_sync_url';
+const CLOUDINARY_CLOUD_KEY = 'heily_cloudinary_cloud_name';
+const CLOUDINARY_PRESET_KEY = 'heily_cloudinary_upload_preset';
+
+let lastCloudError = null; // null | 'auth_error' | 'network_error'
+
+export function getLastCloudError() {
+  return lastCloudError;
+}
+
+function handleFirebaseResponseStatus(res) {
+  if (res.ok) {
+    lastCloudError = null;
+    return true;
+  }
+  if (res.status === 401 || res.status === 403) {
+    lastCloudError = 'auth_error';
+  } else {
+    lastCloudError = 'network_error';
+  }
+  return false;
+}
 
 export function getFirebaseUrl() {
   try {
@@ -30,9 +51,99 @@ export function setFirebaseUrl(url) {
   }
 }
 
+export function getCloudinaryConfig() {
+  try {
+    const cloudName =
+      localStorage.getItem(CLOUDINARY_CLOUD_KEY) ||
+      import.meta.env.VITE_CLOUDINARY_CLOUD_NAME ||
+      coupleConfig?.cloudinary?.cloudName ||
+      '';
+    const uploadPreset =
+      localStorage.getItem(CLOUDINARY_PRESET_KEY) ||
+      import.meta.env.VITE_CLOUDINARY_UPLOAD_PRESET ||
+      coupleConfig?.cloudinary?.uploadPreset ||
+      '';
+    return { cloudName: cloudName.trim(), uploadPreset: uploadPreset.trim() };
+  } catch {
+    return {
+      cloudName: coupleConfig?.cloudinary?.cloudName || '',
+      uploadPreset: coupleConfig?.cloudinary?.uploadPreset || '',
+    };
+  }
+}
+
+export function setCloudinaryConfig(cloudName, uploadPreset) {
+  try {
+    localStorage.setItem(CLOUDINARY_CLOUD_KEY, (cloudName || '').trim());
+    localStorage.setItem(CLOUDINARY_PRESET_KEY, (uploadPreset || '').trim());
+  } catch (e) {
+    console.error('Failed to save Cloudinary config:', e);
+  }
+}
+
+export function isCloudinaryConfigured() {
+  const { cloudName, uploadPreset } = getCloudinaryConfig();
+  return Boolean(cloudName && uploadPreset);
+}
+
+/**
+ * Upload ảnh, video hoặc file nhạc (MP3/WAV) trực tiếp lên Cloudinary (Free Unsigned Upload)
+ */
+export async function uploadMediaToCloudinary(file) {
+  const { cloudName, uploadPreset } = getCloudinaryConfig();
+  if (!cloudName || !uploadPreset) {
+    throw new Error('Chưa cấu hình Cloudinary (Cloud Name & Upload Preset).');
+  }
+  if (!file) {
+    throw new Error('Không tìm thấy file để tải lên.');
+  }
+
+  const formData = new FormData();
+  formData.append('file', file);
+  formData.append('upload_preset', uploadPreset);
+
+  const endpoint = `https://api.cloudinary.com/v1_1/${encodeURIComponent(cloudName)}/auto/upload`;
+  const res = await fetch(endpoint, {
+    method: 'POST',
+    body: formData,
+  });
+
+  if (!res.ok) {
+    const errData = await res.json().catch(() => ({}));
+    throw new Error(errData?.error?.message || `Lỗi upload Cloudinary (${res.status})`);
+  }
+
+  const data = await res.json();
+  return {
+    url: data.secure_url || data.url,
+    resourceType: data.resource_type,
+    publicId: data.public_id,
+  };
+}
+
 function getEndpointUrl(nodePath = 'coupleData') {
   const base = getFirebaseUrl().trim().replace(/\/$/, '');
   return `${base}/${nodePath}.json`;
+}
+
+/**
+ * Kiểm tra trạng thái kết nối Firebase Realtime Database
+ */
+export async function testFirebaseConnection() {
+  try {
+    const url = getEndpointUrl('coupleData');
+    const res = await fetch(url, {
+      method: 'GET',
+      headers: { 'Content-Type': 'application/json' },
+    });
+    if (handleFirebaseResponseStatus(res)) {
+      return { ok: true, error: null };
+    }
+    return { ok: false, error: lastCloudError };
+  } catch (err) {
+    lastCloudError = 'network_error';
+    return { ok: false, error: 'network_error' };
+  }
 }
 
 /**
@@ -49,8 +160,9 @@ export async function syncPushCoupleData(payload) {
         syncedAt: new Date().toISOString(),
       }),
     });
-    return res.ok;
+    return handleFirebaseResponseStatus(res);
   } catch (err) {
+    lastCloudError = 'network_error';
     console.error('Lỗi khi đẩy thông tin đôi lên Cloud:', err);
     return false;
   }
@@ -66,9 +178,10 @@ export async function syncPullCoupleData() {
       method: 'GET',
       headers: { 'Content-Type': 'application/json' },
     });
-    if (!res.ok) return null;
+    if (!handleFirebaseResponseStatus(res)) return null;
     return await res.json();
   } catch (err) {
+    lastCloudError = 'network_error';
     console.error('Lỗi khi kéo thông tin đôi từ Cloud:', err);
     return null;
   }
@@ -85,8 +198,9 @@ export async function syncPushCapsules(capsulesList) {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(capsulesList || []),
     });
-    return res.ok;
+    return handleFirebaseResponseStatus(res);
   } catch (err) {
+    lastCloudError = 'network_error';
     console.error('Lỗi khi đẩy thư lên Cloud:', err);
     return false;
   }
@@ -102,10 +216,11 @@ export async function syncPullCapsules() {
       method: 'GET',
       headers: { 'Content-Type': 'application/json' },
     });
-    if (!res.ok) return null;
+    if (!handleFirebaseResponseStatus(res)) return null;
     const data = await res.json();
     return Array.isArray(data) ? data : [];
   } catch (err) {
+    lastCloudError = 'network_error';
     console.error('Lỗi khi kéo thư từ Cloud:', err);
     return null;
   }
@@ -117,19 +232,22 @@ export async function syncPullCapsules() {
 export async function syncPushMemories(memoriesList) {
   try {
     const url = getEndpointUrl('memories');
-    // Lọc bỏ blob nhị phân không serialize được
-    const cleanMemories = (memoriesList || []).map((m) => {
-      const { mediaBlob, ...rest } = m;
-      return rest;
-    });
+    // Lọc bỏ blob nhị phân & URL tạm, giữ lại toàn bộ metadata và mediaUrl (Cloud URL hoặc Base64)
+    const cleanMemories = (memoriesList || [])
+      .filter((m) => !m.isLocalOnly)
+      .map((m) => {
+        const { mediaBlob, displayUrl, ...rest } = m;
+        return rest;
+      });
 
     const res = await fetch(url, {
       method: 'PUT',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(cleanMemories),
     });
-    return res.ok;
+    return handleFirebaseResponseStatus(res);
   } catch (err) {
+    lastCloudError = 'network_error';
     console.error('Lỗi khi đẩy kỷ niệm lên Cloud:', err);
     return false;
   }
@@ -145,11 +263,57 @@ export async function syncPullMemories() {
       method: 'GET',
       headers: { 'Content-Type': 'application/json' },
     });
-    if (!res.ok) return null;
+    if (!handleFirebaseResponseStatus(res)) return null;
     const data = await res.json();
     return Array.isArray(data) ? data : [];
   } catch (err) {
+    lastCloudError = 'network_error';
     console.error('Lỗi khi kéo kỷ niệm từ Cloud:', err);
+    return null;
+  }
+}
+
+/**
+ * Đẩy danh sách bài hát tự tải lên (link Cloudinary / URL) lên Firebase
+ */
+export async function syncPushCustomSongs(songsList) {
+  try {
+    const url = getEndpointUrl('customSongs');
+    const cleanSongs = (songsList || [])
+      .filter((s) => !s.isLocalOnly && s.url && !String(s.url).startsWith('blob:'))
+      .map((s) => {
+        const { blob, ...rest } = s;
+        return rest;
+      });
+    const res = await fetch(url, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(cleanSongs),
+    });
+    return handleFirebaseResponseStatus(res);
+  } catch (err) {
+    lastCloudError = 'network_error';
+    console.error('Lỗi khi đẩy danh sách nhạc lên Cloud:', err);
+    return false;
+  }
+}
+
+/**
+ * Kéo danh sách bài hát tự tải lên từ Firebase
+ */
+export async function syncPullCustomSongs() {
+  try {
+    const url = getEndpointUrl('customSongs');
+    const res = await fetch(url, {
+      method: 'GET',
+      headers: { 'Content-Type': 'application/json' },
+    });
+    if (!handleFirebaseResponseStatus(res)) return null;
+    const data = await res.json();
+    return Array.isArray(data) ? data : [];
+  } catch (err) {
+    lastCloudError = 'network_error';
+    console.error('Lỗi khi kéo danh sách nhạc từ Cloud:', err);
     return null;
   }
 }

@@ -1,6 +1,7 @@
 import React, { useState, useRef, useEffect } from 'react';
 import confetti from 'canvas-confetti';
 import { Sparkles, Utensils, RotateCcw, Plus, Trash2, Award } from 'lucide-react';
+import { syncPushGameState, syncPullGameState, subscribeToGame } from '../../utils/cloudSync';
 
 export default function FoodWheelGame() {
   const defaultFoods = [
@@ -29,6 +30,31 @@ export default function FoodWheelGame() {
   const [showAddDrawer, setShowAddDrawer] = useState(false);
 
   const canvasRef = useRef(null);
+
+  // Kéo danh sách món ăn từ Firebase & lắng nghe realtime
+  useEffect(() => {
+    syncPullGameState('date_foods').then((state) => {
+      if (state && Array.isArray(state.items) && state.items.length > 0) {
+        setFoods(state.items);
+        try {
+          localStorage.setItem('date_foods_list', JSON.stringify(state.items));
+        } catch {}
+      }
+    });
+
+    const unsubscribe = subscribeToGame('date_foods', (remoteState) => {
+      if (remoteState && Array.isArray(remoteState.items) && remoteState.items.length > 0) {
+        setFoods(remoteState.items);
+        try {
+          localStorage.setItem('date_foods_list', JSON.stringify(remoteState.items));
+        } catch {}
+      }
+    });
+
+    return () => {
+      if (typeof unsubscribe === 'function') unsubscribe();
+    };
+  }, []);
 
   // Save to localStorage
   useEffect(() => {
@@ -146,7 +172,9 @@ export default function FoodWheelGame() {
       color: randomColor,
     };
 
-    setFoods([...foods, newItem]);
+    const updatedFoods = [...foods, newItem];
+    setFoods(updatedFoods);
+    syncPushGameState('date_foods', { items: updatedFoods });
     setNewFoodName('');
   };
 
@@ -155,11 +183,14 @@ export default function FoodWheelGame() {
       alert("Cần giữ ít nhất 2 món ăn để quay nhé!");
       return;
     }
-    setFoods(foods.filter((f) => f.id !== id));
+    const updatedFoods = foods.filter((f) => f.id !== id);
+    setFoods(updatedFoods);
+    syncPushGameState('date_foods', { items: updatedFoods });
   };
 
   const handleResetDefault = () => {
     setFoods(defaultFoods);
+    syncPushGameState('date_foods', { items: defaultFoods });
   };
 
   return (

@@ -7,6 +7,7 @@ import {
   Send, Compass, Stars, ArrowRight, Volume2, VolumeX, Lock, KeyRound
 } from 'lucide-react';
 import { useCouple } from '../context/CoupleContext';
+import { syncPushGameState, syncPullGameState, subscribeToGame } from '../utils/cloudSync';
 
 // Danh sách ảnh của bạn đặt trong thư mục public/img kèm các từ khen ngợi dễ thương
 const DEFAULT_PHOTOS = [
@@ -131,6 +132,31 @@ export default function CosmicMultiverse({ onBackToHome }) {
       return [];
     }
   });
+
+  // Đồng bộ lời chúc vũ trụ qua Firebase Realtime Database
+  useEffect(() => {
+    syncPullGameState('custom_wishes').then((state) => {
+      if (state && Array.isArray(state.items)) {
+        setCustomWishes(state.items);
+        try {
+          localStorage.setItem('heily_custom_wishes', JSON.stringify(state.items));
+        } catch (e) {}
+      }
+    });
+
+    const unsubscribe = subscribeToGame('custom_wishes', (remoteState) => {
+      if (remoteState && Array.isArray(remoteState.items)) {
+        setCustomWishes(remoteState.items);
+        try {
+          localStorage.setItem('heily_custom_wishes', JSON.stringify(remoteState.items));
+        } catch (e) {}
+      }
+    });
+
+    return () => {
+      if (typeof unsubscribe === 'function') unsubscribe();
+    };
+  }, []);
 
   const allWishes = [...DEFAULT_WISHES, ...customWishes];
 
@@ -687,6 +713,7 @@ export default function CosmicMultiverse({ onBackToHome }) {
     } catch (err) {
       console.error(err);
     }
+    syncPushGameState('custom_wishes', { items: updated });
 
     setNewWishText('');
     setIsAddWishModalOpen(false);

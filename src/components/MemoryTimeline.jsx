@@ -14,10 +14,26 @@ export default function MemoryTimeline() {
   const [activeView, setActiveView] = useState('timeline'); // 'timeline' | 'polaroid'
   const [memories, setMemories] = useState([]);
   const [selectedItem, setSelectedItem] = useState(null);
-  const [likes, setLikes] = useState({});
   const [isAddModalOpen, setIsAddModalOpen] = useState(false);
   const [filterType, setFilterType] = useState('all'); // 'all' | 'video' | 'image'
   const [storageInfo, setStorageInfo] = useState(null);
+
+  const reconcileRemoteMemories = async (remoteItems) => {
+    if (!Array.isArray(remoteItems)) return;
+    const currentDbItems = await getMemoriesFromDB();
+    const remoteIds = new Set(remoteItems.map((i) => i.id));
+
+    for (const localItem of currentDbItems) {
+      if (!localItem.isLocalOnly && !remoteIds.has(localItem.id)) {
+        await deleteMemoryFromDB(localItem.id);
+      }
+    }
+
+    for (const item of remoteItems) {
+      await saveMemoryToDB({ ...item, isLocalOnly: false });
+    }
+    await loadAllAllMemoriesForce();
+  };
 
   // Tải kỷ niệm từ IndexedDB & Firebase khi khởi động
   useEffect(() => {
@@ -27,21 +43,15 @@ export default function MemoryTimeline() {
 
     // Kéo dữ liệu kỷ niệm từ đám mây Firebase
     syncPullMemories().then(async (remoteItems) => {
-      if (Array.isArray(remoteItems) && remoteItems.length > 0) {
-        for (const item of remoteItems) {
-          await saveMemoryToDB(item);
-        }
-        await loadAllAllMemoriesForce();
+      if (Array.isArray(remoteItems)) {
+        await reconcileRemoteMemories(remoteItems);
       }
     });
 
     // Lắng nghe cập nhật kỷ niệm thời gian thực (SSE)
     const unsubscribe = subscribeToFirebase('memories', async (remoteItems) => {
       if (Array.isArray(remoteItems)) {
-        for (const item of remoteItems) {
-          await saveMemoryToDB(item);
-        }
-        await loadAllAllMemoriesForce();
+        await reconcileRemoteMemories(remoteItems);
       }
     });
 
@@ -88,12 +98,17 @@ export default function MemoryTimeline() {
     }
   };
 
-  const handleLike = (id, e) => {
+  const handleLike = async (id, e) => {
     e.stopPropagation();
-    setLikes((prev) => ({
-      ...prev,
-      [id]: (prev[id] || 0) + 1,
-    }));
+    const updatedList = memories.map((m) =>
+      m.id === id ? { ...m, likes: (m.likes || 0) + 1 } : m
+    );
+    setMemories(updatedList);
+    const updatedItem = updatedList.find((m) => m.id === id);
+    if (updatedItem) {
+      await saveMemoryToDB(updatedItem);
+    }
+    syncPushMemories(updatedList);
   };
 
   // Lọc theo loại phương tiện
@@ -234,7 +249,7 @@ export default function MemoryTimeline() {
           <div className="space-y-12">
             {filteredMemories.map((item, index) => {
               const isEven = index % 2 === 0;
-              const likeCount = (likes[item.id] || 0) + (item.likes || 12);
+              const likeCount = item.likes || 0;
               const isVideo = item.mediaType === 'video';
 
               return (
@@ -356,7 +371,7 @@ export default function MemoryTimeline() {
       {activeView === 'polaroid' && filteredMemories.length > 0 && (
         <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-6 pt-4">
           {filteredMemories.map((p, idx) => {
-            const likeCount = (likes[p.id] || 0) + (p.likes || 18);
+            const likeCount = p.likes || 0;
             const isVideo = p.mediaType === 'video';
             const rotations = ['-rotate-2', 'rotate-2', '-rotate-1', 'rotate-3', '-rotate-3', 'rotate-1'];
             const rotClass = rotations[idx % rotations.length];

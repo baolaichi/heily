@@ -5,7 +5,11 @@ import {
   syncPushToCloud, syncPullFromCloud, 
   subscribeToFirebase,
   generateSyncCode, parseSyncCode, 
-  getFirebaseUrl, setFirebaseUrl 
+  getFirebaseUrl, setFirebaseUrl,
+  getLastCloudError, testFirebaseConnection,
+  getCloudinaryConfig, setCloudinaryConfig,
+  isCloudinaryConfigured, uploadMediaToCloudinary,
+  syncPushCustomSongs, syncPullCustomSongs
 } from '../utils/cloudSync';
 import { notifyStatusUpdate, notifyUpcomingEvent } from '../utils/notificationService';
 
@@ -36,7 +40,9 @@ export function CoupleProvider({ children }) {
   const [activePlaylist, setActivePlaylist] = useState(defaultConfig.playlist);
   const [directPlayTrack, setDirectPlayTrack] = useState(null);
   const [cloudStatus, setCloudStatus] = useState('idle'); // 'idle' | 'syncing' | 'synced' | 'error'
+  const [cloudError, setCloudError] = useState(null); // null | 'auth_error' | 'network_error'
   const [firebaseUrl, setFirebaseUrlState] = useState(() => getFirebaseUrl());
+  const [cloudinaryConfig, setCloudinaryConfigState] = useState(() => getCloudinaryConfig());
 
   // Vai trò người dùng toàn cục ('boy' hoặc 'girl')
   const [myRole, setMyRoleState] = useState(() => {
@@ -86,9 +92,19 @@ export function CoupleProvider({ children }) {
     setDirectPlayTrack({ ...track, timestamp: Date.now() });
   };
 
-  // Tải danh sách bài hát tự upload từ IndexedDB khi mở trang
+  // Tải danh sách bài hát tự upload từ IndexedDB & Firebase Cloud khi mở trang
   useEffect(() => {
     loadCustomSongs();
+
+    const unsubSongs = subscribeToFirebase('customSongs', async (remoteSongs) => {
+      if (Array.isArray(remoteSongs)) {
+        await mergeSongsWithLocal(remoteSongs);
+      }
+    });
+
+    return () => {
+      if (typeof unsubSongs === 'function') unsubSongs();
+    };
   }, []);
 
   // Tự động kéo dữ liệu từ đám mây (Cloud Sync) và lắng nghe SSE Realtime
@@ -98,6 +114,11 @@ export function CoupleProvider({ children }) {
     // Lắng nghe cập nhật thời gian thực bằng Firebase SSE (Real-time tức thì)
     const unsubscribe = subscribeToFirebase('coupleData', (remoteData) => {
       if (remoteData && remoteData.boy && remoteData.girl) {
+        if (remoteData.cloudinary?.cloudName && remoteData.cloudinary?.uploadPreset) {
+          setCloudinaryConfig(remoteData.cloudinary.cloudName, remoteData.cloudinary.uploadPreset);
+          setCloudinaryConfigState(remoteData.cloudinary);
+        }
+
         setCoupleData((prev) => {
           // Kiểm tra xem đối phương có vừa cập nhật status mới không
           try {
@@ -131,6 +152,7 @@ export function CoupleProvider({ children }) {
             localStorage.setItem('couple_custom_data', JSON.stringify(merged));
           } catch (e) {}
           setCloudStatus('synced');
+          setCloudError(null);
           return merged;
         });
       }
@@ -154,13 +176,29 @@ export function CoupleProvider({ children }) {
 
   const checkCloudUpdates = async () => {
     const cloudData = await syncPullFromCloud();
-    if (cloudData && cloudData.boy && cloudData.girl) {
+    if (!cloudData) {
+      const err = getLastCloudError();
+      if (err) {
+        setCloudError(err);
+        setCloudStatus('error');
+      }
+      return { ok: false, error: err };
+    }
+
+    setCloudError(null);
+    if (cloudData.boy && cloudData.girl) {
+      if (cloudData.cloudinary?.cloudName && cloudData.cloudinary?.uploadPreset) {
+        setCloudinaryConfig(cloudData.cloudinary.cloudName, cloudData.cloudinary.uploadPreset);
+        setCloudinaryConfigState(cloudData.cloudinary);
+      }
+
       setCoupleData((prev) => {
-        // Chỉ cập nhật nếu cloud có ngày cập nhật mới hơn
+        // Luôn ưu tiên dữ liệu Cloud nếu máy này chưa cấu hình (vừa reset trình duyệt / máy mới)
+        // hoặc nếu Cloud có bản cập nhật mới hơn
         const prevTime = prev.lastUpdated ? new Date(prev.lastUpdated).getTime() : 0;
         const cloudTime = cloudData.lastUpdated ? new Date(cloudData.lastUpdated).getTime() : 0;
 
-        if (cloudTime >= prevTime) {
+        if (!prev.isConfigured || cloudTime >= prevTime || !prev.lastUpdated) {
           const merged = {
             ...prev,
             ...cloudData,
@@ -174,35 +212,99 @@ export function CoupleProvider({ children }) {
           setCloudStatus('synced');
           return merged;
         }
+        setCloudStatus('synced');
         return prev;
       });
+      return { ok: true, error: null };
+    }
+    return { ok: true, error: null };
+  };
+
+  const mergeSongsWithLocal = async (cloudSongsInput) => {
+    try {
+      const dbSongs = await getAllSongsFromDB();
+      const localFormatted = (dbSongs || []).map((s) => ({
+        ...s,
+        isLocalOnly: true,
+        url: URL.createObjectURL(s.blob),
+      }));
+
+      const cloudSongs = Array.isArray(cloudSongsInput) ? cloudSongsInput : [];
+      const cloudIds = new Set(cloudSongs.map((s) => s.id));
+      const mergedCustom = [
+        ...cloudSongs.map((s) => ({ ...s, isLocalOnly: false })),
+        ...localFormatted.filter((s) => !cloudIds.has(s.id)),
+      ];
+
+      setCustomSongs(mergedCustom);
+      setActivePlaylist([...defaultConfig.playlist, ...mergedCustom]);
+    } catch (err) {
+      console.error('Lỗi khi gộp danh sách nhạc:', err);
     }
   };
 
   const loadCustomSongs = async () => {
     try {
-      const dbSongs = await getAllSongsFromDB();
-      const formatted = dbSongs.map((s) => ({
+      const [dbSongs, cloudSongs] = await Promise.all([
+        getAllSongsFromDB().catch(() => []),
+        syncPullCustomSongs().catch(() => null),
+      ]);
+      const localFormatted = (dbSongs || []).map((s) => ({
         ...s,
+        isLocalOnly: true,
         url: URL.createObjectURL(s.blob),
       }));
-      setCustomSongs(formatted);
-      setActivePlaylist([...defaultConfig.playlist, ...formatted]);
+
+      const safeCloud = Array.isArray(cloudSongs) ? cloudSongs : [];
+      const cloudIds = new Set(safeCloud.map((s) => s.id));
+      const mergedCustom = [
+        ...safeCloud.map((s) => ({ ...s, isLocalOnly: false })),
+        ...localFormatted.filter((s) => !cloudIds.has(s.id)),
+      ];
+
+      setCustomSongs(mergedCustom);
+      setActivePlaylist([...defaultConfig.playlist, ...mergedCustom]);
     } catch (err) {
-      console.error('Lỗi khi tải nhạc từ IndexedDB:', err);
+      console.error('Lỗi khi tải nhạc:', err);
     }
   };
 
   const uploadCustomSong = async (file, title, artist) => {
     if (!file) return;
 
+    const songId = `custom-song-${Date.now()}`;
+    const songTitle = title || file.name.replace(/\.[^/.]+$/, '');
+    const songArtist = artist || coupleData.girl.nickname || 'Giai điệu đôi ta';
+    const songCover = 'https://images.unsplash.com/photo-1518895949257-7621c3c786d7?q=80&w=400&auto=format&fit=crop';
+
+    if (isCloudinaryConfigured()) {
+      const uploaded = await uploadMediaToCloudinary(file);
+      const cloudSong = {
+        id: songId,
+        title: songTitle,
+        artist: songArtist,
+        url: uploaded.url,
+        cover: songCover,
+        isCustom: true,
+        isLocalOnly: false,
+        addedAt: new Date().toISOString(),
+      };
+
+      const nextCustom = [...customSongs, cloudSong];
+      setCustomSongs(nextCustom);
+      setActivePlaylist((prev) => [...prev, cloudSong]);
+      await syncPushCustomSongs(nextCustom);
+      return cloudSong;
+    }
+
     const newSong = {
-      id: `custom-song-${Date.now()}`,
-      title: title || file.name.replace(/\.[^/.]+$/, ""),
-      artist: artist || coupleData.girl.nickname || "Giai điệu đôi ta",
+      id: songId,
+      title: songTitle,
+      artist: songArtist,
       blob: file,
-      cover: "https://images.unsplash.com/photo-1518895949257-7621c3c786d7?q=80&w=400&auto=format&fit=crop",
+      cover: songCover,
       isCustom: true,
+      isLocalOnly: true,
       addedAt: new Date().toISOString(),
     };
 
@@ -219,9 +321,13 @@ export function CoupleProvider({ children }) {
   };
 
   const removeCustomSong = async (id) => {
-    await deleteSongFromDB(id);
-    setCustomSongs((prev) => prev.filter((s) => s.id !== id));
+    try {
+      await deleteSongFromDB(id);
+    } catch (e) {}
+    const nextCustom = customSongs.filter((s) => s.id !== id);
+    setCustomSongs(nextCustom);
     setActivePlaylist((prev) => prev.filter((s) => s.id !== id));
+    await syncPushCustomSongs(nextCustom);
   };
 
   // Lưu thông tin và tự động đẩy lên Cloud Sync
@@ -247,7 +353,13 @@ export function CoupleProvider({ children }) {
     // Đẩy lên đám mây ngay lập tức để thiết bị khác nhận được
     setCloudStatus('syncing');
     syncPushToCloud(updated).then((ok) => {
-      setCloudStatus(ok ? 'synced' : 'idle');
+      if (ok) {
+        setCloudStatus('synced');
+        setCloudError(null);
+      } else {
+        setCloudStatus('error');
+        setCloudError(getLastCloudError() || 'network_error');
+      }
     });
   };
 
@@ -274,14 +386,37 @@ export function CoupleProvider({ children }) {
     setFirebaseUrlState(url);
     if (url.trim()) {
       setCloudStatus('syncing');
-      // Đẩy dữ liệu hiện tại lên
-      const ok = await syncPushToCloud(coupleData);
-      setCloudStatus(ok ? 'synced' : 'error');
-      // Kéo dữ liệu về thử
-      await checkCloudUpdates();
+      const conn = await testFirebaseConnection();
+      if (!conn.ok) {
+        setCloudStatus('error');
+        setCloudError(conn.error);
+        return conn;
+      }
+      // Kéo dữ liệu từ Firebase về trước để tránh ghi đè dữ liệu cũ bằng defaultConfig
+      const pullRes = await checkCloudUpdates();
+      const existingCloud = await syncPullFromCloud();
+      if (!existingCloud || !existingCloud.boy) {
+        const ok = await syncPushToCloud(coupleData);
+        setCloudStatus(ok ? 'synced' : 'error');
+        setCloudError(ok ? null : getLastCloudError());
+      }
+      return pullRes;
     } else {
       setCloudStatus('idle');
+      setCloudError(null);
+      return { ok: true, error: null };
     }
+  };
+
+  // Cập nhật Cloudinary để đồng bộ Video & MP3 trên mọi thiết bị
+  const updateCloudinaryConfig = (cloudName, uploadPreset) => {
+    const cleanConfig = {
+      cloudName: (cloudName || '').trim(),
+      uploadPreset: (uploadPreset || '').trim(),
+    };
+    setCloudinaryConfig(cleanConfig.cloudName, cleanConfig.uploadPreset);
+    setCloudinaryConfigState(cleanConfig);
+    saveCoupleData({ cloudinary: cleanConfig });
   };
 
   // Xuất mã đồng bộ 1 chạm
@@ -369,8 +504,11 @@ export function CoupleProvider({ children }) {
         playTrackDirectly,
         // Cloud Sync capabilities
         cloudStatus,
+        cloudError,
         firebaseUrl,
         updateFirebaseUrl,
+        cloudinaryConfig,
+        updateCloudinaryConfig,
         exportMySyncCode,
         importMySyncCode,
         checkCloudUpdates,

@@ -4,6 +4,7 @@ import {
   Sparkles, Upload, Save, Check, Link 
 } from 'lucide-react';
 import { compressImageToBlob } from '../utils/memoriesDB';
+import { compressImageToBase64, isCloudinaryConfigured, uploadMediaToCloudinary } from '../utils/cloudSync';
 import { notifyNewMemory } from '../utils/notificationService';
 import VietnameseDatePicker from './VietnameseDatePicker';
 import { formatVietnameseFull } from '../utils/dateUtils';
@@ -56,26 +57,59 @@ export default function AddMemoryModal({ isOpen, onClose, onSaveMemory }) {
       let newMemory;
 
       if (uploadMode === 'file' && selectedFile) {
-        // Lưu dạng Blob thực (binary) — tiết kiệm ~30% so với base64
-        const blob = await compressImageToBlob(
-          selectedFile,
-          mediaType === 'video' ? undefined : 1200,
-          0.82
-        );
-        newMemory = {
-          id: `memory-${Date.now()}`,
-          title: title.trim(),
-          date: date,
-          location: location.trim() || 'Nơi quen thuộc',
-          tag: tag,
-          description: description.trim(),
-          mediaType: mediaType,
-          mediaUrl: null,        // Không dùng base64 nữa
-          mediaBlob: blob,       // Lưu Blob thực vào IndexedDB
-          mediaMimeType: blob?.type || (mediaType === 'video' ? 'video/mp4' : 'image/jpeg'),
-          likes: 0,
-          createdAt: new Date().toISOString(),
-        };
+        if (isCloudinaryConfigured()) {
+          // Upload thẳng ảnh hoặc video lên Cloudinary Free -> đồng bộ vĩnh viễn mọi thiết bị
+          const uploaded = await uploadMediaToCloudinary(selectedFile);
+          newMemory = {
+            id: `memory-${Date.now()}`,
+            title: title.trim(),
+            date: date,
+            location: location.trim() || 'Nơi quen thuộc',
+            tag: tag,
+            description: description.trim(),
+            mediaType: mediaType,
+            mediaUrl: uploaded.url,
+            mediaBlob: null,
+            isLocalOnly: false,
+            likes: 0,
+            createdAt: new Date().toISOString(),
+          };
+        } else if (mediaType === 'image') {
+          // Nén ảnh thành Base64 nhẹ để đồng bộ trực tiếp qua Firebase (không mất khi reset trình duyệt)
+          const compressedDataUrl = await compressImageToBase64(selectedFile, 900, 0.78);
+          newMemory = {
+            id: `memory-${Date.now()}`,
+            title: title.trim(),
+            date: date,
+            location: location.trim() || 'Nơi quen thuộc',
+            tag: tag,
+            description: description.trim(),
+            mediaType: 'image',
+            mediaUrl: compressedDataUrl,
+            mediaBlob: null,
+            isLocalOnly: false,
+            likes: 0,
+            createdAt: new Date().toISOString(),
+          };
+        } else {
+          // Video khi chưa bật Cloudinary: lưu Blob vào IndexedDB cục bộ
+          const blob = await compressImageToBlob(selectedFile, undefined, 0.82);
+          newMemory = {
+            id: `memory-${Date.now()}`,
+            title: title.trim(),
+            date: date,
+            location: location.trim() || 'Nơi quen thuộc',
+            tag: tag,
+            description: description.trim(),
+            mediaType: 'video',
+            mediaUrl: null,
+            mediaBlob: blob,
+            mediaMimeType: blob?.type || 'video/mp4',
+            isLocalOnly: true,
+            likes: 0,
+            createdAt: new Date().toISOString(),
+          };
+        }
       } else {
         // Chế độ URL: vẫn dùng mediaUrl bình thường
         let finalUrl = mediaUrl.trim();
@@ -244,8 +278,10 @@ export default function AddMemoryModal({ isOpen, onClose, onSaveMemory }) {
                   onChange={handleFileChange}
                   className="w-full text-xs text-slate-600 file:mr-3 file:py-2 file:px-4 file:rounded-xl file:border-0 file:text-xs file:font-semibold file:bg-rose-100 file:text-rose-700 hover:file:bg-rose-200 cursor-pointer"
                 />
-              <p className="text-[10px] text-slate-400 mt-1">
-                Ảnh lưu dạng Blob binary (tiết kiệm ~30% so với base64). Video giữ nguyên chất lượng gốc. Tất cả lưu an toàn trên thiết bị bằng IndexedDB 🔒
+              <p className="text-[10px] text-slate-500 mt-1">
+                {isCloudinaryConfigured()
+                  ? '☁️ Ảnh & Video sẽ được tải thẳng lên Cloudinary Cloud và đồng bộ trên mọi thiết bị!'
+                  : '☁️ Ảnh được tự động nén & đồng bộ lên Firebase Cloud (không mất khi reset trình duyệt). Riêng Video dung lượng lớn cần bật Cloudinary Free trong Cài đặt để đồng bộ qua máy khác.'}
               </p>
               </div>
             ) : (

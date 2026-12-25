@@ -1,4 +1,4 @@
-import React, { useState, useRef } from 'react';
+import React, { useState, useRef, useEffect } from 'react';
 import { 
   X, Camera, Heart, Calendar, Sparkles, Check, 
   RotateCcw, Trash2, Plus, Save, Clock, Music, Upload, Disc,
@@ -8,13 +8,15 @@ import { useCouple } from '../context/CoupleContext';
 import VietnameseDatePicker from './VietnameseDatePicker';
 import { formatVietnameseFull } from '../utils/dateUtils';
 import { getNotificationPermission, requestNotificationPermission, sendLocalNotification, playNotificationChime } from '../utils/notificationService';
+import { isCloudinaryConfigured } from '../utils/cloudSync';
 
 export default function SettingsModal({ onLockPage }) {
   const { 
     coupleData, saveCoupleData, addEvent, deleteEvent, 
     resetToDefault, isSettingsOpen, setIsSettingsOpen,
     activePlaylist, uploadCustomSong, removeCustomSong,
-    cloudStatus, firebaseUrl, updateFirebaseUrl, 
+    cloudStatus, cloudError, firebaseUrl, updateFirebaseUrl, 
+    cloudinaryConfig, updateCloudinaryConfig,
     exportMySyncCode, importMySyncCode, checkCloudUpdates
   } = useCouple();
 
@@ -47,6 +49,8 @@ export default function SettingsModal({ onLockPage }) {
 
   // Cloud Sync state
   const [firebaseInput, setFirebaseInput] = useState(firebaseUrl || '');
+  const [cloudNameInput, setCloudNameInput] = useState(cloudinaryConfig?.cloudName || '');
+  const [uploadPresetInput, setUploadPresetInput] = useState(cloudinaryConfig?.uploadPreset || '');
   const [syncCodeInput, setSyncCodeInput] = useState('');
   const [copyCodeSuccess, setCopyCodeSuccess] = useState(false);
   const [syncFeedback, setSyncFeedback] = useState('');
@@ -55,6 +59,34 @@ export default function SettingsModal({ onLockPage }) {
   const boyFileInputRef = useRef(null);
   const girlFileInputRef = useRef(null);
   const musicModalFileInputRef = useRef(null);
+
+  // Đồng bộ form mỗi khi coupleData cập nhật từ Cloud hoặc mở modal
+  // (Tránh ghi đè startDate về ngày hôm nay = 0 ngày khi vừa mở máy mới / reset trình duyệt)
+  useEffect(() => {
+    setBoyName(coupleData.boy?.name || '');
+    setBoyNickname(coupleData.boy?.nickname || '');
+    setBoyAvatar(coupleData.boy?.avatar || '/images/avatar-boy.svg');
+    setBoyPin(coupleData.boy?.pin || '1234');
+
+    setGirlName(coupleData.girl?.name || '');
+    setGirlNickname(coupleData.girl?.nickname || '');
+    setGirlAvatar(coupleData.girl?.avatar || '/images/avatar-girl.svg');
+    setGirlPin(coupleData.girl?.pin || '5678');
+
+    if (coupleData.startDate) {
+      setStartDate(coupleData.startDate);
+    }
+    setQuoteText(coupleData.romanticQuote?.text || '');
+  }, [coupleData, isSettingsOpen]);
+
+  useEffect(() => {
+    setFirebaseInput(firebaseUrl || '');
+  }, [firebaseUrl, isSettingsOpen]);
+
+  useEffect(() => {
+    setCloudNameInput(cloudinaryConfig?.cloudName || '');
+    setUploadPresetInput(cloudinaryConfig?.uploadPreset || '');
+  }, [cloudinaryConfig, isSettingsOpen]);
 
   if (!isSettingsOpen) return null;
 
@@ -157,10 +189,13 @@ export default function SettingsModal({ onLockPage }) {
 
     setIsUploadingMusic(true);
     try {
-      await uploadCustomSong(file, songTitle, songArtist);
+      const savedSong = await uploadCustomSong(file, songTitle, songArtist);
       setSongTitle('');
       setSongArtist('');
       if (musicModalFileInputRef.current) musicModalFileInputRef.current.value = '';
+      if (savedSong?.isLocalOnly) {
+        alert('Đã lưu bài hát trên trình duyệt này. Để bài hát đồng bộ qua mọi máy và không mất khi xóa trình duyệt, hãy cấu hình Cloudinary (miễn phí) ở tab Đồng Bộ Đám Mây nhé!');
+      }
       setSaveSuccess(true);
       setTimeout(() => setSaveSuccess(false), 1500);
     } catch (err) {
@@ -641,8 +676,10 @@ export default function SettingsModal({ onLockPage }) {
                         <p className="text-[10px] text-rose-500 truncate flex items-center gap-1.5">
                           <span>{song.artist}</span>
                           {song.isCustom && (
-                            <span className="bg-rose-100 text-rose-700 text-[9px] px-1.5 py-0.2 rounded-full font-bold">
-                              Tải lên
+                            <span className={`text-[9px] px-1.5 py-0.2 rounded-full font-bold ${
+                              song.isLocalOnly ? 'bg-amber-100 text-amber-700' : 'bg-emerald-100 text-emerald-700'
+                            }`}>
+                              {song.isLocalOnly ? 'Chỉ trên máy này' : '☁️ Đã đồng bộ'}
                             </span>
                           )}
                         </p>
@@ -763,16 +800,37 @@ export default function SettingsModal({ onLockPage }) {
                   </p>
                 </div>
                 <span className={`text-[10px] font-bold px-2.5 py-0.5 rounded-full shrink-0 ${
-                  cloudStatus === 'synced' ? 'bg-emerald-100 text-emerald-700' : 'bg-slate-100 text-slate-500'
+                  cloudStatus === 'synced'
+                    ? 'bg-emerald-100 text-emerald-700'
+                    : cloudStatus === 'error'
+                    ? 'bg-rose-100 text-rose-700'
+                    : 'bg-slate-100 text-slate-500'
                 }`}>
-                  {cloudStatus === 'synced' ? '☁️ Đã Kết Nối' : 'Chưa Kết Nối'}
+                  {cloudStatus === 'synced'
+                    ? '☁️ Đã Kết Nối'
+                    : cloudStatus === 'error'
+                    ? '⚠️ Lỗi Kết Nối'
+                    : 'Chưa Kết Nối'}
                 </span>
               </div>
+
+              {cloudError === 'auth_error' && (
+                <div className="p-3 rounded-xl bg-rose-50 border border-rose-300 text-[11px] text-rose-800 space-y-1.5">
+                  <p className="font-bold">⚠️ Firebase đang từ chối truy cập (thường do Test Mode hết hạn sau 30 ngày)!</p>
+                  <p>
+                    Hãy vào Firebase Console ➔ <strong>Realtime Database</strong> ➔ tab <strong>Rules</strong>, sửa thành:
+                    <code className="block bg-white/90 px-2 py-1 rounded mt-1 text-[10px] border border-rose-200">
+                      {`{ "rules": { ".read": true, ".write": true } }`}
+                    </code>
+                    rồi bấm <strong>Publish</strong>, sau đó bấm nút <strong>Lưu &amp; Kết Nối</strong> bên dưới.
+                  </p>
+                </div>
+              )}
 
               <div className="text-[11px] text-slate-600 bg-slate-50 p-3 rounded-xl border border-slate-200 space-y-1">
                 <p className="font-semibold text-slate-700">Hướng dẫn kết nối trong 1 phút (Miễn phí 100% vĩnh viễn):</p>
                 <p>1. Vào <a href="https://console.firebase.google.com" target="_blank" rel="noreferrer" className="text-rose-600 font-semibold underline">console.firebase.google.com</a> ➔ Tạo Project miễn phí.</p>
-                <p>2. Chọn menu <strong>Realtime Database</strong> ➔ Bấm <strong>Tạo Database</strong> (chọn Test mode).</p>
+                <p>2. Chọn menu <strong>Realtime Database</strong> ➔ Bấm <strong>Tạo Database</strong> (vào tab <strong>Rules</strong> đặt quyền đọc/ghi lâu dài để không bị khóa sau 30 ngày).</p>
                 <p>3. Copy đường link Database (dạng <code>https://...-default-rtdb.firebaseio.com/</code>) dán vào ô bên dưới:</p>
               </div>
 
@@ -796,14 +854,82 @@ export default function SettingsModal({ onLockPage }) {
                         alert('Đã xóa cấu hình đám mây.');
                         return;
                       }
-                      await updateFirebaseUrl(firebaseInput);
-                      alert('Đã lưu cấu hình đám mây! Hệ thống đang tự động đồng bộ.');
+                      const res = await updateFirebaseUrl(firebaseInput);
+                      if (res && !res.ok) {
+                        alert(
+                          res.error === 'auth_error'
+                            ? 'Firebase từ chối kết nối (401/403). Hãy kiểm tra tab Rules trên Firebase Console xem Test Mode có bị hết hạn sau 30 ngày không nhé!'
+                            : 'Không kết nối được tới Firebase. Vui lòng kiểm tra lại URL hoặc mạng.'
+                        );
+                      } else {
+                        alert('Đã kết nối đám mây thành công! Dữ liệu đang tự động đồng bộ.');
+                      }
                     }}
                     className="px-4 py-2 rounded-xl bg-gradient-to-r from-rose-500 to-pink-500 text-white text-xs font-semibold shadow hover:scale-102 transition shrink-0"
                   >
-                    Lưu & Kết Nối
+                    Lưu &amp; Kết Nối
                   </button>
                 </div>
+              </div>
+            </div>
+
+            {/* CÁCH 3: CLOUDINARY FREE ĐỂ ĐỒNG BỘ VIDEO & NHẠC MP3 */}
+            <div className="bg-white/95 p-5 rounded-2xl border border-rose-200 shadow-xs space-y-3">
+              <div className="flex items-center justify-between">
+                <div>
+                  <h5 className="font-bold text-slate-800 text-xs sm:text-sm flex items-center gap-1.5">
+                    <Upload className="w-4 h-4 text-purple-500" />
+                    <span>Lưu Trữ Video &amp; Nhạc MP3 Trên Cloud (Cloudinary Free)</span>
+                  </h5>
+                  <p className="text-[11px] text-slate-500 mt-0.5">
+                    Ảnh đã tự động lưu lên Firebase; cấu hình thêm Cloudinary (Free 25GB) để Video kỷ niệm &amp; file MP3 tự upload đồng bộ trên mọi thiết bị.
+                  </p>
+                </div>
+                <span className={`text-[10px] font-bold px-2.5 py-0.5 rounded-full shrink-0 ${
+                  isCloudinaryConfigured() ? 'bg-emerald-100 text-emerald-700' : 'bg-slate-100 text-slate-500'
+                }`}>
+                  {isCloudinaryConfigured() ? '☁️ Đã Bật' : 'Tùy Chọn'}
+                </span>
+              </div>
+
+              <div className="text-[11px] text-slate-600 bg-slate-50 p-3 rounded-xl border border-slate-200 space-y-1">
+                <p>1. Đăng ký miễn phí tại <a href="https://cloudinary.com" target="_blank" rel="noreferrer" className="text-rose-600 font-semibold underline">cloudinary.com</a> (không cần thẻ) ➔ Lấy <strong>Cloud Name</strong> ở Dashboard.</p>
+                <p>2. Vào <strong>Settings ➔ Upload ➔ Add upload preset</strong> ➔ Chọn Signing Mode: <strong>Unsigned</strong> ➔ Lưu và copy tên Preset.</p>
+                <p>3. Dán vào 2 ô bên dưới — cấu hình sẽ tự động đồng bộ sang máy người yêu luôn!</p>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                <input
+                  type="text"
+                  placeholder="Cloud Name (VD: dxyz123abc)"
+                  value={cloudNameInput}
+                  onChange={(e) => setCloudNameInput(e.target.value)}
+                  className="px-3 py-2 text-xs rounded-xl border border-rose-200 focus:outline-none focus:ring-2 focus:ring-rose-400 bg-white"
+                />
+                <input
+                  type="text"
+                  placeholder="Unsigned Upload Preset (VD: heily_media)"
+                  value={uploadPresetInput}
+                  onChange={(e) => setUploadPresetInput(e.target.value)}
+                  className="px-3 py-2 text-xs rounded-xl border border-rose-200 focus:outline-none focus:ring-2 focus:ring-rose-400 bg-white"
+                />
+              </div>
+
+              <div className="flex justify-end">
+                <button
+                  type="button"
+                  onClick={() => {
+                    updateCloudinaryConfig(cloudNameInput, uploadPresetInput);
+                    alert(
+                      cloudNameInput.trim() && uploadPresetInput.trim()
+                        ? 'Đã lưu & đồng bộ cấu hình Cloudinary! Giờ Video và file MP3 tải lên sẽ lưu vĩnh viễn trên Cloud.'
+                        : 'Đã xóa cấu hình Cloudinary.'
+                    );
+                  }}
+                  className="px-4 py-2 rounded-xl bg-gradient-to-r from-purple-500 to-pink-500 text-white text-xs font-semibold shadow hover:scale-102 transition"
+                >
+                  Lưu &amp; Đồng Bộ Cloudinary
+                </button>
               </div>
             </div>
 
