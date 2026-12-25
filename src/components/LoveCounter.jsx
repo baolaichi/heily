@@ -458,39 +458,39 @@ export default function LoveCounter({ onNavigateToGame, onNavigateToWishes }) {
 
       {/* Special Gifts & Romantic Interactive Portals */}
       <div className="space-y-3 pt-2">
-        {/* Cosmic Multiverse Wishes Banner */}
+        {/* Tết Fireworks & New Year Wishes Banner */}
         <div 
           onClick={onNavigateToWishes}
-          className="relative overflow-hidden rounded-3xl p-5 sm:p-6 text-white cursor-pointer group shadow-xl transition-all duration-300 hover:scale-[1.02] border border-pink-400/40"
+          className="relative overflow-hidden rounded-3xl p-5 sm:p-6 text-white cursor-pointer group shadow-xl transition-all duration-300 hover:scale-[1.02] border border-amber-400/50"
           style={{
-            background: 'radial-gradient(circle at 80% 20%, #4a0d33 0%, #200417 60%, #0d010b 100%)'
+            background: 'radial-gradient(circle at 80% 20%, #7f1d1d 0%, #450a0a 58%, #1a0308 100%)'
           }}
         >
           {/* Background shimmering particles decoration */}
-          <div className="absolute -top-10 -right-10 w-36 h-36 bg-pink-500/25 rounded-full blur-2xl group-hover:scale-150 transition-transform duration-700"></div>
-          <div className="absolute -bottom-10 -left-10 w-36 h-36 bg-purple-500/20 rounded-full blur-2xl group-hover:scale-150 transition-transform duration-700"></div>
+          <div className="absolute -top-10 -right-10 w-36 h-36 bg-amber-400/25 rounded-full blur-2xl group-hover:scale-150 transition-transform duration-700"></div>
+          <div className="absolute -bottom-10 -left-10 w-36 h-36 bg-rose-500/25 rounded-full blur-2xl group-hover:scale-150 transition-transform duration-700"></div>
 
           <div className="relative z-10 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
             <div className="space-y-1">
               <div className="flex items-center gap-2">
-                <span className="px-2.5 py-0.5 rounded-full bg-pink-500/30 border border-pink-300/40 text-[10px] font-bold text-pink-200 tracking-wider uppercase">
-                  ✦ Món Quà Vũ Trụ Đa Chiều ✦
+                <span className="px-2.5 py-0.5 rounded-full bg-amber-500/25 border border-amber-300/50 text-[10px] font-bold text-amber-200 tracking-wider uppercase">
+                  🎆 Sự Kiện Tết Sum Vầy 🌸🧧
                 </span>
                 <span className="text-yellow-300 text-xs animate-spin">✨</span>
               </div>
-              <h4 className="text-lg sm:text-xl font-serif font-bold text-pink-100 flex items-center gap-2">
-                Vũ Trụ Lời Chúc & Ký Ức Đôi Ta
+              <h4 className="text-lg sm:text-xl font-serif font-bold text-amber-100 flex items-center gap-2">
+                Màn Pháo Hoa Giao Thừa &amp; Lời Chúc Năm Mới
               </h4>
-              <p className="text-xs text-pink-200/80 max-w-lg">
-                Mở lá thư tình sáp đỏ 💌 • Đánh thức bó hoa hồng nở ảnh 🌹 • Du hành không gian 360° với ngàn lời chúc ngọt ngào ✨
+              <p className="text-xs text-rose-100/85 max-w-lg">
+                Ngắm pháo hoa rực rỡ đón năm mới 🎆 • Mở bao lì xì lời chúc sang năm mới 🧧 • Hoa đào &amp; ngàn lời chúc 360° 🌸
               </p>
             </div>
 
             <button
               type="button"
-              className="shrink-0 px-5 py-2.5 rounded-full bg-gradient-to-r from-pink-500 via-rose-500 to-purple-600 text-white font-semibold text-xs tracking-wider uppercase shadow-lg shadow-pink-500/30 group-hover:shadow-pink-500/50 flex items-center gap-2 border border-white/30 transition-all pointer-events-none"
+              className="shrink-0 px-5 py-2.5 rounded-full bg-gradient-to-r from-red-600 via-rose-500 to-amber-500 text-white font-semibold text-xs tracking-wider uppercase shadow-lg shadow-red-600/40 group-hover:shadow-amber-400/40 flex items-center gap-2 border border-amber-200/50 transition-all pointer-events-none"
             >
-              <span>Mở Món Quà</span>
+              <span>Xem Pháo Hoa</span>
               <ArrowRight className="w-3.5 h-3.5 group-hover:translate-x-1 transition" />
             </button>
           </div>

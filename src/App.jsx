@@ -29,13 +29,13 @@ function MainApp() {
     setTriggerAudioPlay(true);
   };
 
-  // Nút gửi tim yêu
+  // Nút bắn pháo hoa & gửi tim Tết
   const handleLoveClick = () => {
     confetti({
-      particleCount: 25,
-      spread: 60,
+      particleCount: 40,
+      spread: 80,
       origin: { y: 0.85 },
-      colors: ['#f43f5e', '#fb7185', '#fda4af', '#f472b6'],
+      colors: ['#dc2626', '#facc15', '#fb7185', '#f43f5e', '#fde047'],
     });
   };
 

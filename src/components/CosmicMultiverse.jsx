@@ -4,47 +4,47 @@ import gsap from 'gsap';
 import confetti from 'canvas-confetti';
 import {
   Sparkles, Heart, RotateCcw, Plus, X, Maximize2, Minimize2,
-  Send, Compass, Stars, ArrowRight, Volume2, VolumeX, Lock, KeyRound
+  Send, Compass, ArrowRight, Volume2, VolumeX, Lock, KeyRound, Flame
 } from 'lucide-react';
 import { useCouple } from '../context/CoupleContext';
 import { syncPushGameState, syncPullGameState, subscribeToGame } from '../utils/cloudSync';
 
-// Danh sách ảnh của bạn đặt trong thư mục public/img kèm các từ khen ngợi dễ thương
+// Danh sách ảnh kỷ niệm đặt trong thư mục public/img
 const DEFAULT_PHOTOS = [
   {
-    url: "/img/photo1.jpg",
-    caption: "Xinh đẹp ✨"
+    url: '/img/photo1.jpg',
+    caption: 'Xuân bên em ✨',
   },
   {
-    url: "/img/photo2.jpg",
-    caption: "Đặc biệt 💕"
+    url: '/img/photo2.jpg',
+    caption: 'Năm mới an lành 🌸',
   },
   {
-    url: "/img/photo3.jpg",
-    caption: "Rấc iu 🥰"
+    url: '/img/photo3.jpg',
+    caption: 'Rấc iu 🥰',
   },
   {
-    url: "/img/photo4.jpg",
-    caption: "Rạng rỡ 🌸"
+    url: '/img/photo4.jpg',
+    caption: 'Rạng rỡ đón Tết 🧧',
   },
   {
-    url: "/img/photo5.jpg",
-    caption: "Dịu dàng 🌷"
-  }
+    url: '/img/photo5.jpg',
+    caption: 'Mãi bên nhau ❤️',
+  },
 ];
 
-// Lời chúc 20/10 chân thành, ngọt ngào, không sến
+// Lời chúc năm mới chân thành, ngọt ngào dành cho đôi ta
 const DEFAULT_WISHES = [
-  "Chúc cô gái của anh 20/10 thật nhiều niềm vui và luôn rạng rỡ thế này nhé! 🌸",
-  "Hôm nay 20/10 chúc em luôn suôn sẻ trong công việc và bớt áp lực lại nha ✨",
-  "Cảm ơn em vì luôn là hậu phương vững chắc và mang lại bình yên cho anh 💖",
-  "Chúc người yêu của anh lúc nào cũng tự tin, xinh đẹp và đạt được điều mình muốn 🌷",
-  "Mong rằng mỗi ngày bên nhau đều là một ngày nhẹ nhàng và vui vẻ như hôm nay 🥰",
-  "20/10 chúc em luôn được yêu thương, chiều chuộng và luôn mỉm cười thật tươi 🍀",
-  "Cố lên nhé cô bé, anh luôn ở đây ủng hộ và đồng hành cùng em mọi lúc 💪",
-  "Chúc hai đứa mình lúc nào cũng thấu hiểu, nhường nhịn và đồng hành thật lâu nhé 💌",
-  "Chúc em 20/10 ngập tràn năng lượng tích cực và luôn là chính mình 🌟",
-  "Hôm nay 20/10 không cần chúc gì quá lớn lao, chỉ mong em luôn bình an và hạnh phúc 💕"
+  'Chúc mừng năm mới! Mong em luôn bình an, khỏe mạnh và cười thật tươi mỗi ngày nhé 🌸',
+  'Sang năm mới, chúc công việc và mọi dự định của em đều thuận buồm xuôi gió ✨',
+  'Cảm ơn em đã đồng hành cùng anh suốt năm qua, năm mới mình lại yêu nhau nhiều hơn nha 💖',
+  'Chúc người yêu của anh năm mới tiền vô như nước, lộc đầy tay và hạnh phúc ngập tràn 🧧',
+  'Mong rằng mọi ngày trong năm mới bên nhau đều dịu dàng, ấm áp và đầy tiếng cười 🥰',
+  'Năm mới chúc em luôn tự tin, rạng rỡ như hoa đào ngày xuân và mãi là chính mình 🌸',
+  'Cố lên nhé cô bé, sang năm mới anh vẫn luôn ở đây ủng hộ và che chở cho em mọi lúc 💪',
+  'Chúc hai đứa mình năm mới luôn thấu hiểu, nhường nhịn và nắm tay nhau thật chặt nhé 🎆',
+  'Năm mới an khang thịnh vượng, vạn sự như ý và mọi điều tốt đẹp nhất sẽ đến với em 🌟',
+  'Sang năm mới không cần chúc gì xa xôi, chỉ mong hai đứa luôn bình an và bên nhau thật lâu 💕',
 ];
 
 class SoundFX {
@@ -77,13 +77,31 @@ class SoundFX {
       osc.type = 'sine';
       osc.frequency.setValueAtTime(freq, now + idx * 0.08);
       gain.gain.setValueAtTime(0, now + idx * 0.08);
-      gain.gain.linearRampToValueAtTime(0.18, now + idx * 0.08 + 0.02);
+      gain.gain.linearRampToValueAtTime(0.16, now + idx * 0.08 + 0.02);
       gain.gain.exponentialRampToValueAtTime(0.0001, now + idx * 0.08 + 1.2);
       osc.connect(gain);
       gain.connect(this.ctx.destination);
       osc.start(now + idx * 0.08);
       osc.stop(now + idx * 0.08 + 1.3);
     });
+  }
+
+  playFireworkBurst() {
+    if (this.isMuted) return;
+    this.init();
+    if (!this.ctx) return;
+    const now = this.ctx.currentTime;
+    const osc = this.ctx.createOscillator();
+    const gain = this.ctx.createGain();
+    osc.type = 'triangle';
+    osc.frequency.setValueAtTime(220 + Math.random() * 140, now);
+    osc.frequency.exponentialRampToValueAtTime(48, now + 0.22);
+    gain.gain.setValueAtTime(0.16, now);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.25);
+    osc.connect(gain);
+    gain.connect(this.ctx.destination);
+    osc.start(now);
+    osc.stop(now + 0.26);
   }
 
   playPop() {
@@ -96,7 +114,7 @@ class SoundFX {
     osc.type = 'triangle';
     osc.frequency.setValueAtTime(800, now);
     osc.frequency.exponentialRampToValueAtTime(160, now + 0.1);
-    gain.gain.setValueAtTime(0.25, now);
+    gain.gain.setValueAtTime(0.22, now);
     gain.gain.exponentialRampToValueAtTime(0.001, now + 0.12);
     osc.connect(gain);
     gain.connect(this.ctx.destination);
@@ -114,9 +132,10 @@ export default function CosmicMultiverse({ onBackToHome }) {
   const [passInput, setPassInput] = useState('');
   const [passError, setPassError] = useState(false);
 
+  // stage 1: Màn pháo hoa đón năm mới -> stage 2: Mở bao lì xì lời chúc -> stage 3: Không gian 360° ngàn lời chúc
   const [stage, setStage] = useState(1);
+  const [fireworkSecondsLeft, setFireworkSecondsLeft] = useState(5);
   const [isLetterOpened, setIsLetterOpened] = useState(false);
-  const [isBouquetBloomed, setIsBouquetBloomed] = useState(false);
   const [isMuted, setIsMuted] = useState(false);
   const [isFullscreen, setIsFullscreen] = useState(false);
 
@@ -133,7 +152,7 @@ export default function CosmicMultiverse({ onBackToHome }) {
     }
   });
 
-  // Đồng bộ lời chúc vũ trụ qua Firebase Realtime Database
+  // Đồng bộ lời chúc năm mới qua Firebase Realtime Database
   useEffect(() => {
     syncPullGameState('custom_wishes').then((state) => {
       if (state && Array.isArray(state.items)) {
@@ -161,6 +180,8 @@ export default function CosmicMultiverse({ onBackToHome }) {
   const allWishes = [...DEFAULT_WISHES, ...customWishes];
 
   const containerRef = useRef(null);
+  const fireworksCanvasRef = useRef(null);
+  const fireworkLauncherRef = useRef(null);
   const canvasRef = useRef(null);
   const threeStateRef = useRef({
     renderer: null,
@@ -186,11 +207,13 @@ export default function CosmicMultiverse({ onBackToHome }) {
       sfx.playChimes();
       setIsAuthenticated(true);
       setPassError(false);
+      setStage(1);
+      setFireworkSecondsLeft(5);
       confetti({
         particleCount: 70,
-        spread: 80,
+        spread: 85,
         origin: { y: 0.6 },
-        colors: ['#f43f5e', '#ec4899', '#ffd166']
+        colors: ['#dc2626', '#facc15', '#fb7185', '#fde047'],
       });
     } else {
       sfx.playPop();
@@ -205,9 +228,220 @@ export default function CosmicMultiverse({ onBackToHome }) {
   };
 
   const boyName = coupleData.boy?.nickname || coupleData.boy?.name || 'Anh';
-  const girlName = coupleData.girl?.nickname || coupleData.girl?.name || 'Thúy Hương';
+  const girlName = coupleData.girl?.nickname || coupleData.girl?.name || 'Em';
   const letterToName = myRole === 'girl' ? boyName : girlName;
   const letterFromName = myRole === 'girl' ? girlName : boyName;
+
+  // Đếm ngược 5 giây trình diễn pháo hoa mở màn
+  useEffect(() => {
+    if (!isAuthenticated || stage !== 1) return;
+    setFireworkSecondsLeft(5);
+    const timer = setInterval(() => {
+      setFireworkSecondsLeft((prev) => {
+        if (prev <= 1) {
+          clearInterval(timer);
+          return 0;
+        }
+        return prev - 1;
+      });
+    }, 1000);
+    return () => clearInterval(timer);
+  }, [isAuthenticated, stage]);
+
+  // STAGE 1: CANVAS MÀN PHÁO HOA TẾT
+  useEffect(() => {
+    if (!isAuthenticated || stage !== 1 || !fireworksCanvasRef.current || !containerRef.current) {
+      return;
+    }
+
+    const canvas = fireworksCanvasRef.current;
+    const container = containerRef.current;
+    const ctx = canvas.getContext('2d');
+
+    let width = (canvas.width = container.clientWidth || window.innerWidth);
+    let height = (canvas.height = container.clientHeight || window.innerHeight);
+
+    const palette = ['#fde047', '#f43f5e', '#fb7185', '#f97316', '#38bdf8', '#a855f7', '#4ade80'];
+    const rockets = [];
+    const sparks = [];
+    const stars = Array.from({ length: 75 }, () => ({
+      x: Math.random() * width,
+      y: Math.random() * height * 0.8,
+      r: Math.random() * 1.6 + 0.5,
+      phase: Math.random() * Math.PI * 2,
+    }));
+
+    const petals = Array.from({ length: 22 }, () => ({
+      x: Math.random() * width,
+      y: Math.random() * height,
+      vy: 0.6 + Math.random() * 0.8,
+      vx: -0.4 + Math.random() * 0.8,
+      r: 3 + Math.random() * 3,
+      angle: Math.random() * Math.PI * 2,
+    }));
+
+    const explode = (x, y, baseColor) => {
+      sfx.playFireworkBurst();
+      const count = 48 + Math.floor(Math.random() * 28);
+      const secondaryColor = palette[Math.floor(Math.random() * palette.length)];
+      for (let i = 0; i < count; i++) {
+        const angle = (Math.PI * 2 * i) / count + (Math.random() - 0.5) * 0.2;
+        const speed = 1.6 + Math.random() * 4.2;
+        sparks.push({
+          x,
+          y,
+          vx: Math.cos(angle) * speed,
+          vy: Math.sin(angle) * speed,
+          alpha: 1,
+          decay: 0.012 + Math.random() * 0.014,
+          color: i % 3 === 0 ? secondaryColor : baseColor,
+          size: 1.6 + Math.random() * 2,
+        });
+      }
+    };
+
+    const launchRocket = (targetX, targetY) => {
+      const startX = width * (0.2 + Math.random() * 0.6);
+      const destX = targetX ?? width * (0.15 + Math.random() * 0.7);
+      const destY = targetY ?? height * (0.15 + Math.random() * 0.42);
+      const travelSteps = 26 + Math.floor(Math.random() * 12);
+      rockets.push({
+        x: startX,
+        y: height + 10,
+        vx: (destX - startX) / travelSteps,
+        vy: (destY - (height + 10)) / travelSteps,
+        stepsLeft: travelSteps,
+        color: palette[Math.floor(Math.random() * palette.length)],
+      });
+    };
+
+    fireworkLauncherRef.current = (clientX, clientY) => {
+      const rect = canvas.getBoundingClientRect();
+      if (typeof clientX === 'number' && typeof clientY === 'number') {
+        launchRocket(clientX - rect.left, clientY - rect.top);
+      } else {
+        launchRocket();
+        setTimeout(() => launchRocket(), 180);
+        setTimeout(() => launchRocket(), 360);
+      }
+    };
+
+    // Bắn loạt pháo hoa chào mừng ngay khi vào màn
+    launchRocket(width * 0.3, height * 0.28);
+    setTimeout(() => launchRocket(width * 0.7, height * 0.25), 250);
+    setTimeout(() => launchRocket(width * 0.5, height * 0.22), 550);
+
+    let frame = 0;
+    let animId;
+
+    const render = () => {
+      frame++;
+      ctx.fillStyle = 'rgba(18, 2, 10, 0.22)';
+      ctx.fillRect(0, 0, width, height);
+
+      // Ngôi sao nhấp nháy
+      for (const s of stars) {
+        const alpha = 0.35 + 0.55 * Math.abs(Math.sin(frame * 0.03 + s.phase));
+        ctx.fillStyle = `rgba(254, 240, 138, ${alpha})`;
+        ctx.beginPath();
+        ctx.arc(s.x, s.y, s.r, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      // Hoa đào bay nhẹ trong đêm pháo hoa
+      for (const p of petals) {
+        p.y += p.vy;
+        p.x += p.vx + Math.sin(frame * 0.02 + p.angle) * 0.35;
+        if (p.y > height + 10) {
+          p.y = -10;
+          p.x = Math.random() * width;
+        }
+        ctx.save();
+        ctx.translate(p.x, p.y);
+        ctx.rotate(frame * 0.02 + p.angle);
+        ctx.fillStyle = 'rgba(249, 168, 212, 0.78)';
+        ctx.beginPath();
+        ctx.ellipse(0, 0, p.r, p.r * 0.6, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+      }
+
+      // Tự động bắn pháo hoa định kỳ
+      if (frame % 42 === 0) {
+        launchRocket();
+      }
+
+      // Cập nhật tên lửa pháo hoa
+      for (let i = rockets.length - 1; i >= 0; i--) {
+        const r = rockets[i];
+        r.x += r.vx;
+        r.y += r.vy;
+        r.stepsLeft -= 1;
+
+        ctx.fillStyle = '#fef08a';
+        ctx.beginPath();
+        ctx.arc(r.x, r.y, 2.5, 0, Math.PI * 2);
+        ctx.fill();
+
+        if (r.stepsLeft <= 0) {
+          explode(r.x, r.y, r.color);
+          rockets.splice(i, 1);
+        }
+      }
+
+      // Cập nhật tia sáng sau khi nổ
+      for (let i = sparks.length - 1; i >= 0; i--) {
+        const sp = sparks[i];
+        sp.x += sp.vx;
+        sp.y += sp.vy;
+        sp.vy += 0.045; // trọng lực
+        sp.vx *= 0.985;
+        sp.vy *= 0.985;
+        sp.alpha -= sp.decay;
+
+        if (sp.alpha <= 0) {
+          sparks.splice(i, 1);
+          continue;
+        }
+
+        ctx.globalAlpha = sp.alpha;
+        ctx.fillStyle = sp.color;
+        ctx.beginPath();
+        ctx.arc(sp.x, sp.y, sp.size, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.globalAlpha = 1;
+
+      animId = requestAnimationFrame(render);
+    };
+
+    animId = requestAnimationFrame(render);
+
+    const handleResize = () => {
+      if (!containerRef.current || !fireworksCanvasRef.current) return;
+      width = fireworksCanvasRef.current.width = containerRef.current.clientWidth || window.innerWidth;
+      height = fireworksCanvasRef.current.height = containerRef.current.clientHeight || window.innerHeight;
+    };
+
+    window.addEventListener('resize', handleResize);
+    return () => {
+      cancelAnimationFrame(animId);
+      window.removeEventListener('resize', handleResize);
+      fireworkLauncherRef.current = null;
+    };
+  }, [isAuthenticated, stage]);
+
+  const handleOpenNewYearWishes = () => {
+    sfx.playChimes();
+    setStage(2);
+    setIsLetterOpened(false);
+    confetti({
+      particleCount: 70,
+      spread: 80,
+      origin: { y: 0.6 },
+      colors: ['#dc2626', '#facc15', '#fb7185', '#fde047'],
+    });
+  };
 
   const handleOpenEnvelope = () => {
     if (isLetterOpened) return;
@@ -230,91 +464,34 @@ export default function CosmicMultiverse({ onBackToHome }) {
         letter.style.transform = isMobile ? 'translateY(-55px)' : 'translateY(-80px)';
         letter.style.zIndex = '5';
       }
-    }, 300);
-
-    setTimeout(() => {
-      setStage(2);
       sfx.playChimes();
       confetti({
-        particleCount: 50,
-        spread: 60,
-        origin: { y: 0.65 },
-        colors: ['#f43f5e', '#ec4899', '#fbcfe8', '#ffd166']
-      });
-    }, 5000);
-  };
-
-  const handleBouquetClick = () => {
-    if (stage !== 2) return;
-
-    if (!isBouquetBloomed) {
-      setIsBouquetBloomed(true);
-      sfx.playChimes();
-
-      const bouquetElem = document.getElementById('centralBouquetCore');
-      if (bouquetElem) {
-        gsap.fromTo(bouquetElem,
-          { y: 80, scale: 0.2, opacity: 0 },
-          { y: 0, scale: 1, opacity: 1, duration: 1.2, ease: "back.out(1.7)" }
-        );
-      }
-
-      confetti({
-        particleCount: 80,
-        spread: 85,
+        particleCount: 65,
+        spread: 75,
         origin: { y: 0.6 },
-        colors: ['#ff4d6d', '#ff758f', '#ffd700']
+        colors: ['#dc2626', '#facc15', '#fbcfe8', '#fde047'],
       });
-
-      const isMobile = window.innerWidth < 640;
-      const sproutPositions = [
-        { id: 'sprout-polaroid-0', x: isMobile ? -52 : -115, y: isMobile ? -42 : -70, rot: -12, delay: 0.3 },
-        { id: 'sprout-polaroid-1', x: isMobile ? 52 : 115, y: isMobile ? -42 : -70, rot: 12, delay: 0.45 },
-        { id: 'sprout-polaroid-2', x: isMobile ? -52 : -115, y: isMobile ? 42 : 70, rot: -8, delay: 0.6 },
-        { id: 'sprout-polaroid-3', x: isMobile ? 52 : 115, y: isMobile ? 42 : 70, rot: 8, delay: 0.75 }
-      ];
-
-      sproutPositions.forEach(cfg => {
-        const el = document.getElementById(cfg.id);
-        if (el) {
-          el.style.left = '50%';
-          el.style.top = '50%';
-          el.style.pointerEvents = 'auto';
-
-          gsap.to(el, {
-            x: cfg.x,
-            y: cfg.y,
-            rotation: cfg.rot,
-            scale: 1,
-            opacity: 1,
-            duration: 1.2,
-            delay: cfg.delay,
-            ease: "elastic.out(1, 0.65)"
-          });
-        }
-      });
-    } else {
-      transitionToMultiverse();
-    }
+    }, 300);
   };
 
   const transitionToMultiverse = () => {
     sfx.playChimes();
 
-    const count = 200;
+    const count = 180;
     const defaults = { origin: { y: 0.5 } };
     function fire(particleRatio, opts) {
       confetti({ ...defaults, ...opts, particleCount: Math.floor(count * particleRatio) });
     }
-    fire(0.25, { spread: 35, startVelocity: 60, colors: ['#ff007f', '#ffffff'] });
-    fire(0.2, { spread: 70, colors: ['#ffd700', '#ff85a1'] });
-    fire(0.35, { spread: 110, decay: 0.91, scalar: 0.8 });
-    fire(0.2, { spread: 130, startVelocity: 30, colors: ['#a2d2ff', '#e0aaff'] });
+    fire(0.25, { spread: 35, startVelocity: 60, colors: ['#dc2626', '#fde047'] });
+    fire(0.2, { spread: 70, colors: ['#facc15', '#fb7185'] });
+    fire(0.35, { spread: 110, decay: 0.91, scalar: 0.8, colors: ['#ef4444', '#f472b6', '#fef08a'] });
+    fire(0.2, { spread: 130, startVelocity: 30, colors: ['#fde047', '#fda4af'] });
 
     setIsFullscreen(true);
     setStage(3);
   };
 
+  // STAGE 3: THREE.JS KHÔNG GIAN NGÀN LỜI CHÚC NĂM MỚI 360°
   useEffect(() => {
     if (!isAuthenticated || stage !== 3 || !canvasRef.current || !containerRef.current) return;
 
@@ -335,7 +512,7 @@ export default function CosmicMultiverse({ onBackToHome }) {
     const renderer = new THREE.WebGLRenderer({
       canvas,
       antialias: true,
-      alpha: true
+      alpha: true,
     });
     renderer.setSize(width, height);
     renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
@@ -350,19 +527,19 @@ export default function CosmicMultiverse({ onBackToHome }) {
     state.interactiveMeshes = [];
     state.petals = [];
 
-    gsap.fromTo(camera.position, { z: 1000 }, { z: targetCameraZ, duration: 2.2, ease: "power3.out" });
+    gsap.fromTo(camera.position, { z: 1000 }, { z: targetCameraZ, duration: 2.0, ease: 'power3.out' });
 
-    // Starfield
+    // Bầu trời sao vàng đỏ rực rỡ đêm Tết
     const starCount = 1500;
     const starGeo = new THREE.BufferGeometry();
     const starPos = new Float32Array(starCount * 3);
     const starColors = new Float32Array(starCount * 3);
     const starPalette = [
-      new THREE.Color('#ffb3c6'),
-      new THREE.Color('#f72585'),
-      new THREE.Color('#ffd166'),
+      new THREE.Color('#fde047'),
+      new THREE.Color('#f43f5e'),
+      new THREE.Color('#fb7185'),
       new THREE.Color('#ffffff'),
-      new THREE.Color('#e0aaff')
+      new THREE.Color('#ffb3c6'),
     ];
 
     for (let i = 0; i < starCount; i++) {
@@ -384,7 +561,7 @@ export default function CosmicMultiverse({ onBackToHome }) {
     const sctx = sCanvas.getContext('2d');
     const grad = sctx.createRadialGradient(8, 8, 0, 8, 8, 8);
     grad.addColorStop(0, 'rgba(255, 255, 255, 1)');
-    grad.addColorStop(0.3, 'rgba(255, 200, 230, 0.7)');
+    grad.addColorStop(0.3, 'rgba(253, 224, 71, 0.75)');
     grad.addColorStop(1, 'rgba(255, 255, 255, 0)');
     sctx.fillStyle = grad;
     sctx.fillRect(0, 0, 16, 16);
@@ -397,7 +574,7 @@ export default function CosmicMultiverse({ onBackToHome }) {
       transparent: true,
       opacity: 0.9,
       blending: THREE.AdditiveBlending,
-      depthWrite: false
+      depthWrite: false,
     });
     const starField = new THREE.Points(starGeo, starMat);
     universeGroup.add(starField);
@@ -408,24 +585,24 @@ export default function CosmicMultiverse({ onBackToHome }) {
       pCanvas.height = 620;
       const pCtx = pCanvas.getContext('2d');
 
-      pCtx.fillStyle = '#ffffff';
+      pCtx.fillStyle = '#fffaf5';
       pCtx.fillRect(0, 0, 512, 620);
-      pCtx.strokeStyle = '#e6ca85';
-      pCtx.lineWidth = 6;
+      pCtx.strokeStyle = '#eab308';
+      pCtx.lineWidth = 8;
       pCtx.strokeRect(6, 6, 500, 608);
 
-      pCtx.fillStyle = '#2b1020';
+      pCtx.fillStyle = '#450a0a';
       pCtx.fillRect(24, 24, 464, 464);
 
       const pTex = new THREE.CanvasTexture(pCanvas);
 
       const img = new Image();
-      img.crossOrigin = "anonymous";
+      img.crossOrigin = 'anonymous';
       img.src = photoData.url;
       img.onload = () => {
         pCtx.drawImage(img, 24, 24, 464, 464);
-        pCtx.fillStyle = '#5c102a';
-        pCtx.font = 'bold 36px "Montserrat", sans-serif';
+        pCtx.fillStyle = '#991b1b';
+        pCtx.font = 'bold 34px "Montserrat", sans-serif';
         pCtx.textAlign = 'center';
         pCtx.fillText(photoData.caption, 256, 555);
         pTex.needsUpdate = true;
@@ -458,9 +635,9 @@ export default function CosmicMultiverse({ onBackToHome }) {
       const wCtx = wCanvas.getContext('2d');
 
       const bgGrad = wCtx.createLinearGradient(0, 0, 640, 220);
-      bgGrad.addColorStop(0, '#ffffff');
-      bgGrad.addColorStop(0.3, '#fce7f3');
-      bgGrad.addColorStop(1, '#fbcfe8');
+      bgGrad.addColorStop(0, '#fff7ed');
+      bgGrad.addColorStop(0.5, '#ffe4e6');
+      bgGrad.addColorStop(1, '#fef3c7');
       wCtx.fillStyle = bgGrad;
 
       if (wCtx.roundRect) {
@@ -470,23 +647,23 @@ export default function CosmicMultiverse({ onBackToHome }) {
       }
       wCtx.fill();
 
-      wCtx.strokeStyle = '#e6ca85';
+      wCtx.strokeStyle = '#eab308';
       wCtx.lineWidth = 6;
       wCtx.stroke();
 
-      wCtx.fillStyle = '#eab308';
+      wCtx.fillStyle = '#dc2626';
       wCtx.font = '28px sans-serif';
-      wCtx.fillText('★', 45, 60);
-      wCtx.fillText('★', 595, 60);
+      wCtx.fillText('🌸', 36, 56);
+      wCtx.fillText('🧧', 575, 56);
 
-      wCtx.fillStyle = '#4a0e2e';
-      wCtx.font = 'bold 30px "Montserrat", sans-serif';
+      wCtx.fillStyle = '#7f1d1d';
+      wCtx.font = 'bold 28px "Montserrat", sans-serif';
       wCtx.textAlign = 'center';
 
       let line1 = wishText;
-      let line2 = "";
-      if (wishText.length > 24) {
-        const splitIdx = wishText.lastIndexOf(' ', 24);
+      let line2 = '';
+      if (wishText.length > 26) {
+        const splitIdx = wishText.lastIndexOf(' ', 26);
         if (splitIdx !== -1) {
           line1 = wishText.substring(0, splitIdx);
           line2 = wishText.substring(splitIdx + 1);
@@ -495,8 +672,8 @@ export default function CosmicMultiverse({ onBackToHome }) {
 
       if (line2) {
         wCtx.fillText(line1, 320, 95);
-        wCtx.font = 'bold 26px "Montserrat", sans-serif';
-        wCtx.fillStyle = '#701a35';
+        wCtx.font = 'bold 24px "Montserrat", sans-serif';
+        wCtx.fillStyle = '#991b1b';
         wCtx.fillText(line2, 320, 145);
       } else {
         wCtx.fillText(line1, 320, 120);
@@ -504,7 +681,7 @@ export default function CosmicMultiverse({ onBackToHome }) {
 
       const wTex = new THREE.CanvasTexture(wCanvas);
       const geo = new THREE.PlaneGeometry(58, 20);
-      const mat = new THREE.MeshBasicMaterial({ map: wTex, transparent: true, opacity: 0.95 });
+      const mat = new THREE.MeshBasicMaterial({ map: wTex, transparent: true, opacity: 0.96 });
       const mesh = new THREE.Mesh(geo, mat);
 
       const phi = Math.acos(-1 + (2 * (idx + 0.5)) / wishesToRender.length);
@@ -522,6 +699,7 @@ export default function CosmicMultiverse({ onBackToHome }) {
       universeGroup.add(mesh);
     });
 
+    // Cánh hoa đào rơi lơ lửng 3D
     const petalShape = new THREE.Shape();
     petalShape.moveTo(0, 0);
     petalShape.bezierCurveTo(6, 10, 10, 18, 0, 26);
@@ -529,13 +707,13 @@ export default function CosmicMultiverse({ onBackToHome }) {
 
     const petalGeo = new THREE.ShapeGeometry(petalShape, 8);
     const petalMat = new THREE.MeshBasicMaterial({
-      color: new THREE.Color('#f472b6'),
+      color: new THREE.Color('#fda4af'),
       side: THREE.DoubleSide,
       transparent: true,
-      opacity: 0.85
+      opacity: 0.88,
     });
 
-    for (let i = 0; i < 35; i++) {
+    for (let i = 0; i < 40; i++) {
       const petal = new THREE.Mesh(petalGeo, petalMat.clone());
       const s = Math.random() * 0.25 + 0.2;
       petal.scale.set(s, s, s);
@@ -549,7 +727,7 @@ export default function CosmicMultiverse({ onBackToHome }) {
       petal.userData = {
         speedY: Math.random() * 0.8 + 0.3,
         rotX: (Math.random() - 0.5) * 0.02,
-        rotY: (Math.random() - 0.5) * 0.02
+        rotY: (Math.random() - 0.5) * 0.02,
       };
 
       state.petals.push(petal);
@@ -653,11 +831,11 @@ export default function CosmicMultiverse({ onBackToHome }) {
       const invGroupQuat = universeGroup.quaternion.clone().invert();
       const billboardQuat = invGroupQuat.multiply(camera.quaternion);
 
-      for (let mesh of state.interactiveMeshes) {
+      for (const mesh of state.interactiveMeshes) {
         mesh.quaternion.copy(billboardQuat);
       }
 
-      for (let petal of state.petals) {
+      for (const petal of state.petals) {
         petal.position.y -= petal.userData.speedY;
         petal.rotation.x += petal.userData.rotX;
         petal.rotation.y += petal.userData.rotY;
@@ -693,11 +871,12 @@ export default function CosmicMultiverse({ onBackToHome }) {
 
   const handleBurstMultiverse = () => {
     sfx.playChimes();
+    sfx.playFireworkBurst();
     confetti({
-      particleCount: 90,
-      spread: 90,
+      particleCount: 100,
+      spread: 95,
       origin: { y: 0.6 },
-      colors: ['#ff4d6d', '#ff758f', '#ffb3c1', '#ffd700']
+      colors: ['#dc2626', '#facc15', '#fb7185', '#fde047'],
     });
   };
 
@@ -720,17 +899,17 @@ export default function CosmicMultiverse({ onBackToHome }) {
     sfx.playChimes();
 
     confetti({
-      particleCount: 60,
-      spread: 70,
+      particleCount: 65,
+      spread: 75,
       origin: { y: 0.5 },
-      colors: ['#f43f5e', '#ec4899', '#fde047']
+      colors: ['#dc2626', '#facc15', '#fde047'],
     });
   };
 
   const handleReplay = () => {
     setStage(1);
+    setFireworkSecondsLeft(5);
     setIsLetterOpened(false);
-    setIsBouquetBloomed(false);
     setIsFullscreen(false);
   };
 
@@ -739,27 +918,28 @@ export default function CosmicMultiverse({ onBackToHome }) {
   return (
     <div
       ref={containerRef}
-      className={`relative w-full overflow-hidden select-none transition-all duration-300 rounded-2xl sm:rounded-3xl ${isActualFullscreen
-        ? 'fixed inset-0 z-50 bg-[#090207] min-h-[100dvh] w-screen h-[100dvh]'
-        : 'h-[calc(100vh-140px)] sm:h-[480px] max-h-[520px] min-h-[350px] bg-gradient-to-b from-[#200517] via-[#12020e] to-[#080106] border border-pink-500/35 shadow-2xl my-1'
-        }`}
+      className={`relative w-full overflow-hidden select-none transition-all duration-300 rounded-2xl sm:rounded-3xl ${
+        isActualFullscreen
+          ? 'fixed inset-0 z-50 bg-[#12020a] min-h-[100dvh] w-screen h-[100dvh]'
+          : 'h-[calc(100vh-140px)] sm:h-[490px] max-h-[540px] min-h-[370px] bg-gradient-to-b from-[#3b0714] via-[#1c030c] to-[#0c0106] border border-amber-400/45 shadow-2xl my-1'
+      }`}
       style={{
-        background: 'radial-gradient(circle at center, #2e0921 0%, #150310 50%, #080106 100%)'
+        background: 'radial-gradient(circle at center, #450a18 0%, #1c030c 55%, #0a0105 100%)',
       }}
     >
       {/* MÀN HÌNH NHẬP MẬT KHẨU */}
       {!isAuthenticated && (
-        <div className="absolute inset-0 z-50 flex flex-col items-center justify-center p-4 bg-[#12020e]/95 backdrop-blur-md animate-in fade-in duration-500">
-          <div className="w-full max-w-xs bg-gradient-to-b from-[#2b0c20] to-[#150310] border border-pink-400/40 rounded-3xl p-6 shadow-2xl text-center">
-            <div className="w-12 h-12 mx-auto rounded-full bg-pink-950/80 border border-pink-400/50 flex items-center justify-center mb-3 shadow-[0_0_15px_rgba(244,63,94,0.5)]">
-              <Lock className="w-6 h-6 text-pink-300 animate-pulse" />
+        <div className="absolute inset-0 z-50 flex flex-col items-center justify-center p-4 bg-[#14020a]/95 backdrop-blur-md animate-in fade-in duration-500">
+          <div className="w-full max-w-xs bg-gradient-to-b from-[#450a18] to-[#1a030b] border border-amber-400/50 rounded-3xl p-6 shadow-2xl text-center">
+            <div className="w-12 h-12 mx-auto rounded-full bg-red-950/90 border border-amber-400/60 flex items-center justify-center mb-3 shadow-[0_0_18px_rgba(250,204,21,0.4)]">
+              <Lock className="w-6 h-6 text-amber-300 animate-pulse" />
             </div>
 
-            <h3 className="text-sm sm:text-base font-serif-title font-bold text-pink-100 mb-1">
-              Không Gian Bí Mật 💌
+            <h3 className="text-sm sm:text-base font-serif font-bold text-amber-100 mb-1">
+              Pháo Hoa &amp; Lời Chúc Tết 🎆🧧
             </h3>
-            <p className="text-[10px] sm:text-xs text-pink-300/80 mb-4">
-              Vui lòng nhập mã khóa để mở không gian của chúng ta nhé!
+            <p className="text-[10px] sm:text-xs text-rose-200/80 mb-4">
+              Nhập mã khóa bí mật để ngắm pháo hoa và mở lời chúc sang năm mới nhé!
             </p>
 
             <form onSubmit={handleLoginSubmit} className="flex flex-col gap-3">
@@ -771,30 +951,30 @@ export default function CosmicMultiverse({ onBackToHome }) {
                   placeholder="Nhập mã 6 số"
                   maxLength={6}
                   autoFocus
-                  className="w-full bg-pink-950/60 border border-pink-400/40 rounded-xl px-3 py-2 text-center tracking-widest text-pink-100 text-sm placeholder-pink-400/40 focus:outline-none focus:border-pink-300 transition"
+                  className="w-full bg-red-950/70 border border-amber-400/45 rounded-xl px-3 py-2 text-center tracking-widest text-amber-100 text-sm placeholder-rose-300/40 focus:outline-none focus:border-amber-300 transition"
                   required
                 />
               </div>
 
               {passError && (
-                <p className="text-[10px] text-rose-400 font-medium animate-bounce">
+                <p className="text-[10px] text-amber-300 font-medium animate-bounce">
                   ❌ Mật khẩu chưa đúng, thử lại nha!
                 </p>
               )}
 
               <button
                 type="submit"
-                className="w-full flex items-center justify-center gap-1.5 py-2 rounded-xl bg-gradient-to-r from-rose-600 to-pink-600 hover:from-rose-500 hover:to-pink-500 text-white text-xs font-semibold shadow-lg transition active:scale-95 cursor-pointer border border-pink-300/40"
+                className="w-full flex items-center justify-center gap-1.5 py-2 rounded-xl bg-gradient-to-r from-red-600 to-amber-500 hover:from-red-500 hover:to-amber-400 text-white text-xs font-semibold shadow-lg transition active:scale-95 cursor-pointer border border-amber-200/50"
               >
                 <KeyRound className="w-3.5 h-3.5 text-yellow-200" />
-                <span>Mở Khóa Không Gian</span>
+                <span>Mở Màn Pháo Hoa</span>
               </button>
             </form>
 
             {onBackToHome && (
               <button
                 onClick={onBackToHome}
-                className="mt-3 text-[10px] text-pink-300/70 hover:text-pink-200 transition underline cursor-pointer"
+                className="mt-3 text-[10px] text-amber-200/70 hover:text-amber-100 transition underline cursor-pointer"
               >
                 Quay lại trang chủ
               </button>
@@ -803,27 +983,32 @@ export default function CosmicMultiverse({ onBackToHome }) {
         </div>
       )}
 
-      {/* NỘI DUNG CHÍNH SAU KHI ĐÃ NHẬP ĐÚNG PASS */}
+      {/* NỘI DUNG CHÍNH SAU KHI MỞ KHÓA */}
       {isAuthenticated && (
         <>
           <canvas
             ref={canvasRef}
-            className={`absolute inset-0 w-full h-full z-10 cursor-grab active:cursor-grabbing ${stage === 3 ? 'block' : 'hidden'
-              }`}
+            className={`absolute inset-0 w-full h-full z-10 cursor-grab active:cursor-grabbing ${
+              stage === 3 ? 'block' : 'hidden'
+            }`}
           />
 
           {/* Top Header / Bar */}
-          <div className="absolute top-0 left-0 right-0 z-40 px-3 py-1.5 flex items-center justify-between pointer-events-auto">
+          <div className="absolute top-0 left-0 right-0 z-40 px-3 py-2 flex items-center justify-between pointer-events-auto">
             <div className="flex items-center gap-1.5">
-              <div className="w-5 h-5 sm:w-6 sm:h-6 rounded-full border border-pink-400/40 flex items-center justify-center bg-pink-950/60 backdrop-blur-md shadow-lg text-pink-300">
-                <Sparkles className="w-3 h-3 text-pink-300" />
+              <div className="w-6 h-6 rounded-full border border-amber-400/50 flex items-center justify-center bg-red-950/75 backdrop-blur-md shadow-lg text-amber-300">
+                <Sparkles className="w-3 h-3 text-amber-300" />
               </div>
               <div>
-                <h2 className="text-[9px] sm:text-[11px] tracking-[0.15em] uppercase text-pink-200 font-cinzel font-bold">
-                  Vũ Trụ Lời Chúc 20/10
+                <h2 className="text-[10px] sm:text-xs tracking-[0.12em] uppercase text-amber-200 font-cinzel font-bold">
+                  Tết Sum Vầy • Hoa Đào &amp; Pháo Hoa 🌸
                 </h2>
-                <p className="text-[7px] sm:text-[8px] text-pink-300/70 tracking-wider">
-                  {stage === 1 ? 'Chương I: Lá Thư' : stage === 2 ? 'Chương II: Bó Hoa' : 'Chương III: 360°'}
+                <p className="text-[8px] sm:text-[9px] text-rose-200/75 tracking-wider">
+                  {stage === 1
+                    ? 'Phần I: Màn Pháo Hoa Đón Năm Mới 🎆'
+                    : stage === 2
+                    ? 'Phần II: Mở Lì Xì Lời Chúc Năm Mới 🧧'
+                    : 'Phần III: Ngàn Lời Chúc Năm Mới 360° ✨'}
                 </p>
               </div>
             </div>
@@ -831,19 +1016,23 @@ export default function CosmicMultiverse({ onBackToHome }) {
             <div className="flex items-center gap-1">
               <button
                 onClick={toggleSound}
-                className="flex items-center gap-1 px-2 py-0.5 rounded-full bg-pink-950/60 border border-pink-400/30 hover:bg-white/15 transition shadow-lg text-[9px] sm:text-xs text-pink-200 cursor-pointer"
+                className="flex items-center gap-1 px-2 py-1 rounded-full bg-red-950/75 border border-amber-400/35 hover:bg-white/15 transition shadow-lg text-[9px] sm:text-xs text-amber-100 cursor-pointer"
                 title={isMuted ? 'Bật âm thanh' : 'Tắt âm thanh'}
               >
-                {isMuted ? <VolumeX className="w-2.5 h-2.5 text-pink-400" /> : <Volume2 className="w-2.5 h-2.5 text-yellow-300 animate-pulse" />}
+                {isMuted ? (
+                  <VolumeX className="w-3 h-3 text-rose-300" />
+                ) : (
+                  <Volume2 className="w-3 h-3 text-amber-300 animate-pulse" />
+                )}
                 <span className="hidden sm:inline">{isMuted ? 'Tắt' : 'Bật'}</span>
               </button>
 
               <button
                 onClick={() => setIsFullscreen(!isActualFullscreen)}
-                className="p-1 rounded-full bg-pink-950/60 border border-pink-400/30 hover:bg-white/15 transition shadow-lg text-pink-200 cursor-pointer"
+                className="p-1.5 rounded-full bg-red-950/75 border border-amber-400/35 hover:bg-white/15 transition shadow-lg text-amber-200 cursor-pointer"
                 title={isActualFullscreen ? 'Thu nhỏ' : 'Toàn màn hình'}
               >
-                {isActualFullscreen ? <Minimize2 className="w-2.5 h-2.5 text-pink-300" /> : <Maximize2 className="w-2.5 h-2.5 text-pink-300" />}
+                {isActualFullscreen ? <Minimize2 className="w-3 h-3" /> : <Maximize2 className="w-3 h-3" />}
               </button>
 
               {onBackToHome && (
@@ -852,174 +1041,153 @@ export default function CosmicMultiverse({ onBackToHome }) {
                     setIsFullscreen(false);
                     onBackToHome();
                   }}
-                  className="flex items-center gap-1 px-2 py-0.5 rounded-full bg-gradient-to-r from-rose-600 to-pink-600 hover:from-rose-500 hover:to-pink-500 text-white border border-rose-300/60 shadow-lg text-[9px] sm:text-xs font-semibold transition active:scale-95 cursor-pointer"
+                  className="flex items-center gap-1 px-2.5 py-1 rounded-full bg-gradient-to-r from-red-600 to-rose-600 hover:from-red-500 hover:to-rose-500 text-white border border-amber-300/60 shadow-lg text-[9px] sm:text-xs font-semibold transition active:scale-95 cursor-pointer"
                   title="Thoát khỏi trang"
                 >
-                  <X className="w-2.5 h-2.5" />
+                  <X className="w-3 h-3" />
                   <span>Thoát</span>
                 </button>
               )}
             </div>
           </div>
 
-          {/* STAGE 1: ENVELOPE */}
+          {/* STAGE 1: MÀN PHÁO HOA ĐÓN NĂM MỚI */}
           {stage === 1 && (
-            <div className="relative z-30 flex flex-col items-center justify-center h-full px-2 pt-6 pb-2 animate-in fade-in duration-700">
-              <div className="text-center mb-1">
-                <span className="text-[8px] sm:text-[10px] uppercase tracking-[0.15em] text-pink-300 font-cinzel">
-                  Mừng Ngày Phụ Nữ Việt Nam 20/10
+            <div className="relative z-30 h-full w-full flex flex-col items-center justify-between px-3 pt-12 pb-4 animate-in fade-in duration-500">
+              <canvas
+                ref={fireworksCanvasRef}
+                onClick={(e) => {
+                  if (fireworkLauncherRef.current) {
+                    fireworkLauncherRef.current(e.clientX, e.clientY);
+                  }
+                }}
+                className="absolute inset-0 w-full h-full z-10 cursor-crosshair"
+              />
+
+              <div className="relative z-20 text-center pointer-events-none mt-2 space-y-1">
+                <span className="inline-block text-[9px] sm:text-[11px] uppercase tracking-[0.2em] text-amber-300 font-cinzel bg-red-950/60 px-3 py-0.5 rounded-full border border-amber-400/40">
+                  🎆 Chúc Mừng Năm Mới 🎆
                 </span>
-                <h3 className="text-sm sm:text-xl font-serif-title italic gold-glow text-pink-100 mt-0.5">
-                  Gửi {letterToName}
+                <h3 className="text-lg sm:text-2xl font-serif italic gold-glow text-amber-100">
+                  Khoảnh Khắc Giao Thừa Của Đôi Ta
                 </h3>
-                <p className="text-[8px] sm:text-[10px] text-pink-200/80">
-                  Chúc em ngày 20/10 thật nhiều niềm vui, luôn rạng rỡ và luôn bình yên nhé! 💕
+                <p className="text-[10px] sm:text-xs text-rose-100/85">
+                  Chạm bất kỳ đâu lên bầu trời để bắn thêm pháo hoa hoa đào rực rỡ 🌸
+                </p>
+              </div>
+
+              <div className="relative z-20 flex flex-col items-center gap-2">
+                {fireworkSecondsLeft > 0 && (
+                  <span className="text-[10px] sm:text-xs text-amber-200/90 bg-black/45 px-3 py-1 rounded-full border border-amber-400/30 backdrop-blur-xs">
+                    ✨ Đang bắn pháo hoa chào năm mới... ({fireworkSecondsLeft}s)
+                  </span>
+                )}
+
+                <div className="flex flex-wrap items-center justify-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => fireworkLauncherRef.current && fireworkLauncherRef.current()}
+                    className="flex items-center gap-1.5 px-3.5 py-2 rounded-full bg-red-950/80 hover:bg-red-900/90 text-amber-200 border border-amber-400/45 text-xs font-semibold shadow-lg transition cursor-pointer"
+                  >
+                    <Flame className="w-3.5 h-3.5 text-amber-300" />
+                    <span>Bắn Thêm Pháo Hoa 🎆</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={handleOpenNewYearWishes}
+                    className={`flex items-center gap-1.5 px-5 py-2 rounded-full bg-gradient-to-r from-red-600 via-rose-500 to-amber-500 text-white text-xs sm:text-sm font-bold shadow-2xl border border-amber-200/70 transition cursor-pointer ${
+                      fireworkSecondsLeft === 0 ? 'animate-bounce scale-105' : 'hover:scale-105'
+                    }`}
+                  >
+                    <span>🧧 Mở Lời Chúc Sang Năm Mới</span>
+                    <ArrowRight className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {/* STAGE 2: MỞ BAO LÌ XÌ LỜI CHÚC SANG NĂM MỚI */}
+          {stage === 2 && (
+            <div className="relative z-30 flex flex-col items-center justify-center h-full px-2 pt-10 pb-3 animate-in fade-in duration-700">
+              <div className="text-center mb-1">
+                <span className="text-[9px] sm:text-[11px] uppercase tracking-[0.15em] text-amber-300 font-cinzel">
+                  🧧 Lời Chúc Sang Năm Mới 🌸
+                </span>
+                <h3 className="text-sm sm:text-xl font-serif italic gold-glow text-amber-100 mt-0.5">
+                  Gửi {letterToName} Yêu Thương
+                </h3>
+                <p className="text-[9px] sm:text-[11px] text-rose-100/80">
+                  Sau màn pháo hoa rực rỡ, hãy mở bao lì xì đọc lời chúc năm mới dành riêng cho em nhé!
                 </p>
               </div>
 
               <div
                 onClick={handleOpenEnvelope}
-                className="envelope-wrapper my-1 animate-float cursor-pointer hover:scale-105 transition-transform scale-[0.65] sm:scale-80"
+                className="envelope-wrapper my-1 animate-float cursor-pointer hover:scale-105 transition-transform scale-[0.68] sm:scale-85"
               >
                 <div className="cosmic-envelope" id="cosmicEnvelope">
                   <div className="flap" id="cosmicFlap"></div>
                   <div className="cosmic-wax-seal" id="cosmicWaxSeal">
-                    <Heart className="w-5 h-5 sm:w-6 sm:h-6 text-yellow-200 fill-current animate-pulse" />
+                    <span className="text-base sm:text-lg font-bold">福</span>
                   </div>
                   <div className="pocket"></div>
                   <div className="cosmic-letter flex flex-col justify-between" id="cosmicLetter">
                     <div>
-                      <div className="flex items-center justify-between border-b border-pink-200/50 pb-0.5 mb-0.5">
-                        <span className="text-[8px] sm:text-[10px] tracking-widest text-pink-800 font-cinzel uppercase font-semibold">
+                      <div className="flex items-center justify-between border-b border-red-200 pb-0.5 mb-1">
+                        <span className="text-[8px] sm:text-[10px] tracking-widest text-red-800 font-cinzel uppercase font-semibold">
                           Gửi {letterToName}
                         </span>
-                        <span className="text-[8px] sm:text-[10px] text-pink-600 font-serif italic">
+                        <span className="text-[8px] sm:text-[10px] text-red-600 font-serif italic">
                           From {letterFromName}
                         </span>
                       </div>
-                      <p className="font-handwriting text-xs sm:text-base text-pink-950 font-bold leading-snug">
-                        "Chúc bé iu 20/10 vui vẻ nhé ❤️ Mong em luôn vui vẻ, bình an, làm gì cũng thuận lợi và lúc nào cũng có thật nhiều niềm vui. yêu em rấc rấc nhìu🥰"
+                      <p className="font-handwriting text-xs sm:text-base text-red-950 font-bold leading-snug">
+                        &ldquo;Chúc mừng năm mới! Chúc em sang năm mới thật nhiều sức khỏe, bình an, vạn sự như ý và luôn rạng rỡ như hoa đào ngày xuân. Mong năm mới hai đứa mình mãi bên nhau thật hạnh phúc! 🌸🧧🎆&rdquo;
                       </p>
                     </div>
-                    <div className="text-right text-[8px] sm:text-[10px] text-pink-700 italic font-medium flex items-center justify-end gap-1">
-                      <span>
-                        {isLetterOpened ? "Đang chuyển chương II..." : "Chạm để đọc lá thư"}
-                      </span>
+                    <div className="text-right text-[8px] sm:text-[10px] text-red-700 italic font-medium flex items-center justify-end gap-1">
+                      <span>{isLetterOpened ? 'Xuân sum vầy bên nhau ❤️' : 'Chạm vào bao lì xì để mở'}</span>
                       <ArrowRight className="w-2.5 h-2.5 inline ml-0.5" />
                     </div>
                   </div>
                 </div>
               </div>
 
-              <button
-                onClick={() => {
-                  if (isLetterOpened) setStage(2);
-                  else handleOpenEnvelope();
-                }}
-                className="mt-1 flex items-center gap-1 text-pink-300 text-[8px] sm:text-[11px] bg-pink-950/50 px-3 py-1 rounded-full border border-pink-400/30 backdrop-blur-md hover:bg-pink-900/60 transition cursor-pointer"
-              >
-                <Sparkles className="w-2.5 h-2.5 text-yellow-300 animate-spin" />
-                <span>{isLetterOpened ? "Sang Chương II (Bó Hoa) ngay" : "Chạm vào phong bì để mở thư"}</span>
-              </button>
-            </div>
-          )}
-
-          {/* STAGE 2: BOUQUET SPROUTING FROM MAGIC CIRCLE */}
-          {stage === 2 && (
-            <div className="relative z-30 flex flex-col items-center justify-center h-full px-2 pt-6 pb-2 animate-in fade-in duration-700">
-              <div className="text-center mb-1">
-                <span className="text-[8px] sm:text-[10px] uppercase tracking-[0.15em] text-pink-300 font-cinzel">
-                  Chương II: Bó Hoa Kỷ Niệm 20/10
-                </span>
-                <h3 className="text-sm sm:text-xl font-serif-title italic gold-glow text-pink-100 mt-0.5">
-                  {!isBouquetBloomed ? "Chạm Vòng Tròn Để Nở Bó Hoa" : "Bó Hoa Đang Nở Rạng Rỡ ✨"}
-                </h3>
-                <p className="text-[8px] sm:text-[10px] text-pink-200/80">
-                  Chạm vào vòng tròn ma thuật để bó hoa tươi thắm nhô lên cùng các bức hình kỷ niệm! 💐
-                </p>
-              </div>
-
-              <div className="relative w-52 h-52 sm:w-68 sm:h-68 flex items-center justify-center my-1">
-                {DEFAULT_PHOTOS.slice(0, 4).map((p, idx) => (
-                  <div
-                    key={idx}
-                    id={`sprout-polaroid-${idx}`}
-                    onClick={() => {
-                      sfx.playPop();
-                      setActiveModalItem({ type: 'photo', data: p });
-                    }}
-                    className="absolute w-20 sm:w-26 bg-white p-1 rounded-lg shadow-2xl border-2 border-pink-300 cursor-pointer hover:scale-110 transition-transform opacity-0 pointer-events-none z-30"
-                    style={{ left: '50%', top: '50%', transform: 'translate(-50%, -50%) scale(0.2)' }}
-                  >
-                    <div className="aspect-square bg-pink-950 overflow-hidden rounded-md mb-1">
-                      <img src={p.url} alt="" className="w-full h-full object-cover" />
-                    </div>
-                    <p className="text-[9px] text-pink-950 font-bold text-center truncate font-sans">
-                      {p.caption}
-                    </p>
-                  </div>
-                ))}
-
-                <div
-                  onClick={handleBouquetClick}
-                  className="relative w-32 h-32 sm:w-40 sm:h-40 rounded-full bg-gradient-to-tr from-rose-600 via-pink-500 to-amber-300 p-2 shadow-[0_0_40px_rgba(244,63,94,0.7)] cursor-pointer animate-pulse hover:scale-105 transition-transform z-20 flex items-center justify-center border-2 border-white/60"
-                >
-                  <div className="w-full h-full rounded-full bg-gradient-to-b from-[#250618] to-[#12020e] flex flex-col items-center justify-center p-2 text-center border border-pink-400/40">
-                    {!isBouquetBloomed ? (
-                      <div className="flex flex-col items-center justify-center">
-                        <Stars className="w-8 h-8 sm:w-10 sm:h-10 text-yellow-300 animate-spin mb-1" />
-                        <span className="text-[8px] sm:text-[10px] text-pink-200 font-cinzel font-bold leading-tight">
-                          Chạm Để Nở Hoa
-                        </span>
-                      </div>
-                    ) : (
-                      <div id="centralBouquetCore" className="flex flex-col items-center justify-center">
-                        <div className="flex items-center justify-center gap-1 mb-0.5">
-                          <span className="text-2xl sm:text-3xl animate-bounce">💐</span>
-                          <Heart className="w-4 h-4 text-pink-400 fill-pink-500 animate-pulse" />
-                        </div>
-                        <span className="text-[8px] sm:text-[10px] text-pink-200 font-cinzel font-bold leading-tight">
-                          Vào Vũ Trụ 3D
-                        </span>
-                      </div>
-                    )}
-                  </div>
-                </div>
-              </div>
-
-              <div className="flex items-center gap-2 mt-1">
-                {!isBouquetBloomed ? (
+              <div className="flex flex-wrap items-center justify-center gap-2 mt-1">
+                {!isLetterOpened ? (
                   <button
-                    onClick={handleBouquetClick}
-                    className="flex items-center gap-1 px-4 py-1 sm:px-5 sm:py-1.5 rounded-full bg-gradient-to-r from-pink-600 to-rose-600 hover:from-pink-500 hover:to-rose-500 text-white font-medium text-[11px] shadow-xl border border-pink-300/40 cursor-pointer"
+                    onClick={handleOpenEnvelope}
+                    className="flex items-center gap-1.5 text-amber-100 text-xs bg-gradient-to-r from-red-600 to-amber-500 px-4 py-1.5 rounded-full border border-amber-300/60 shadow-lg hover:scale-105 transition cursor-pointer font-semibold"
                   >
-                    <Sparkles className="w-3 h-3 text-yellow-300" />
-                    <span>Nở Bó Hoa 20/10</span>
+                    <Sparkles className="w-3.5 h-3.5 text-yellow-200" />
+                    <span>Chạm Mở Bao Lì Xì Lời Chúc 🧧</span>
                   </button>
                 ) : (
                   <button
                     onClick={transitionToMultiverse}
-                    className="flex items-center gap-1 px-4 py-1 sm:px-5 sm:py-1.5 rounded-full bg-gradient-to-r from-rose-600 via-pink-600 to-amber-500 hover:opacity-95 text-white font-semibold text-[11px] shadow-2xl border border-yellow-300/60 cursor-pointer animate-pulse"
+                    className="flex items-center gap-1.5 px-5 py-1.5 rounded-full bg-gradient-to-r from-red-600 via-rose-500 to-amber-500 hover:opacity-95 text-white font-semibold text-xs shadow-2xl border border-yellow-300/70 cursor-pointer animate-pulse"
                   >
-                    <Compass className="w-3 h-3 text-yellow-200" />
-                    <span>Khám Phá Vũ Trụ Đa Hình Ảnh 360°</span>
-                    <ArrowRight className="w-3 h-3" />
+                    <Compass className="w-3.5 h-3.5 text-yellow-200" />
+                    <span>Khám Phá Ngàn Lời Chúc Năm Mới 360°</span>
+                    <ArrowRight className="w-3.5 h-3.5" />
                   </button>
                 )}
               </div>
             </div>
           )}
 
-          {/* STAGE 3: UI OVERLAYS FOR 3D MULTIVERSE */}
+          {/* STAGE 3: UI OVERLAYS FOR 3D NEW YEAR WISHES */}
           {stage === 3 && (
             <div className="absolute bottom-2 left-0 right-0 z-30 flex flex-col items-center pointer-events-none px-3">
-              <div className="bg-pink-950/75 backdrop-blur-md border border-pink-400/30 px-3 py-1 rounded-full shadow-2xl flex items-center gap-2 pointer-events-auto">
+              <div className="bg-red-950/80 backdrop-blur-md border border-amber-400/40 px-3 py-1 rounded-full shadow-2xl flex items-center gap-2 pointer-events-auto">
                 <button
                   onClick={handleBurstMultiverse}
-                  className="flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-pink-600 hover:bg-pink-500 text-white text-[9px] sm:text-xs font-semibold shadow transition cursor-pointer"
+                  className="flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-red-600 hover:bg-red-500 text-white text-[9px] sm:text-xs font-semibold shadow transition cursor-pointer"
                 >
                   <Sparkles className="w-2.5 h-2.5 text-yellow-300" />
-                  <span>Pháo Hoa ✨</span>
+                  <span>Pháo Hoa 🎆</span>
                 </button>
 
                 <button
@@ -1027,81 +1195,81 @@ export default function CosmicMultiverse({ onBackToHome }) {
                   className="flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-amber-600 hover:bg-amber-500 text-white text-[9px] sm:text-xs font-semibold shadow transition cursor-pointer"
                 >
                   <Plus className="w-2.5 h-2.5" />
-                  <span>Thêm Chúc 💌</span>
+                  <span>Gửi Chúc Tết 🧧</span>
                 </button>
 
                 <button
                   onClick={handleReplay}
-                  className="flex items-center gap-1 px-2 py-0.5 rounded-full bg-white/10 hover:bg-white/20 text-pink-200 text-[9px] sm:text-xs transition cursor-pointer"
-                  title="Xem lại từ đầu"
+                  className="flex items-center gap-1 px-2 py-0.5 rounded-full bg-white/10 hover:bg-white/20 text-amber-200 text-[9px] sm:text-xs transition cursor-pointer"
+                  title="Xem lại màn pháo hoa"
                 >
                   <RotateCcw className="w-2.5 h-2.5" />
-                  <span className="hidden sm:inline">Xem Lại</span>
+                  <span className="hidden sm:inline">Xem Pháo Hoa Lại</span>
                 </button>
               </div>
-              <p className="text-[7px] sm:text-[8px] text-pink-300/70 mt-1 text-center drop-shadow">
-                💡 Vuốt xoay 360° • Cuộn phóng to/thu nhỏ • Chạm thẻ xem chi tiết
+              <p className="text-[7px] sm:text-[8px] text-amber-200/75 mt-1 text-center drop-shadow">
+                💡 Vuốt xoay 360° • Cuộn phóng to/thu nhỏ • Chạm thẻ để đọc lời chúc năm mới
               </p>
             </div>
           )}
 
-          {/* MODAL: VIEW PHOTO OR WISH DETAIL (ĐÃ SỬA CĂN GIỮA VÀ KHÔNG BỊ LẤP) */}
+          {/* MODAL: VIEW PHOTO OR WISH DETAIL */}
           {activeModalItem && (
             <div className="absolute inset-0 z-50 flex items-center justify-center p-3 bg-black/85 backdrop-blur-md animate-in fade-in duration-200 overflow-y-auto">
-              <div className="relative w-full max-w-xs max-h-[90vh] overflow-y-auto bg-gradient-to-b from-[#2b0c20] to-[#12020e] border border-pink-400/60 rounded-3xl p-4 shadow-2xl text-center my-auto">
+              <div className="relative w-full max-w-xs max-h-[90vh] overflow-y-auto bg-gradient-to-b from-[#450a18] to-[#1a030b] border border-amber-400/60 rounded-3xl p-4 shadow-2xl text-center my-auto">
                 <button
                   onClick={() => setActiveModalItem(null)}
-                  className="absolute top-3 right-3 z-10 p-1.5 rounded-full bg-pink-950/90 hover:bg-pink-900 text-pink-200 border border-pink-400/40 transition cursor-pointer shadow-lg"
+                  className="absolute top-3 right-3 z-10 p-1.5 rounded-full bg-red-950/90 hover:bg-red-900 text-amber-200 border border-amber-400/40 transition cursor-pointer shadow-lg"
                 >
                   <X className="w-3.5 h-3.5" />
                 </button>
 
                 {activeModalItem.type === 'photo' ? (
                   <div className="flex flex-col items-center pt-1">
-                    <div className="w-full bg-white p-2.5 rounded-2xl shadow-2xl border border-pink-200 mb-3 transform rotate-1">
-                      <div className="aspect-square bg-pink-950 rounded-xl overflow-hidden mb-1.5 shadow-inner">
+                    <div className="w-full bg-white p-2.5 rounded-2xl shadow-2xl border border-amber-300 mb-3 transform rotate-1">
+                      <div className="aspect-square bg-red-950 rounded-xl overflow-hidden mb-1.5 shadow-inner">
                         <img src={activeModalItem.data.url} alt="" className="w-full h-full object-cover" />
                       </div>
-                      <p className="font-sans text-sm sm:text-base text-pink-950 font-bold">
+                      <p className="font-sans text-sm sm:text-base text-red-950 font-bold">
                         {activeModalItem.data.caption}
                       </p>
                     </div>
-                    <p className="text-[10px] text-pink-300 italic px-2">
-                      xinh đẹp nhất vũ trụ 💕
+                    <p className="text-[10px] text-amber-200 italic px-2">
+                      Xuân mới rạng rỡ bên nhau 💕🌸
                     </p>
                   </div>
                 ) : (
                   <div className="flex flex-col items-center py-3 px-1">
-                    <div className="w-9 h-9 rounded-full bg-pink-900/60 border border-pink-400/40 flex items-center justify-center mb-2 shadow-lg">
-                      <Heart className="w-4 h-4 text-pink-400 fill-pink-500 animate-pulse" />
+                    <div className="w-9 h-9 rounded-full bg-red-900/70 border border-amber-400/50 flex items-center justify-center mb-2 shadow-lg">
+                      <Heart className="w-4 h-4 text-amber-300 fill-red-500 animate-pulse" />
                     </div>
-                    <h4 className="text-[9px] uppercase tracking-[0.2em] text-pink-300 font-cinzel mb-1.5">
-                      Lời Chúc 20/10
+                    <h4 className="text-[9px] uppercase tracking-[0.2em] text-amber-300 font-cinzel mb-1.5">
+                      Lời Chúc Sang Năm Mới 🧧
                     </h4>
-                    <p className="text-xs sm:text-sm font-serif text-pink-100 leading-relaxed italic px-2 mb-3">
-                      "{activeModalItem.data}"
+                    <p className="text-xs sm:text-sm font-serif text-amber-50 leading-relaxed italic px-2 mb-3">
+                      &ldquo;{activeModalItem.data}&rdquo;
                     </p>
-                    <div className="w-10 h-0.5 bg-gradient-to-r from-transparent via-pink-400 to-transparent"></div>
+                    <div className="w-10 h-0.5 bg-gradient-to-r from-transparent via-amber-400 to-transparent"></div>
                   </div>
                 )}
               </div>
             </div>
           )}
 
-          {/* MODAL: ADD CUSTOM WISH */}
+          {/* MODAL: ADD CUSTOM NEW YEAR WISH */}
           {isAddWishModalOpen && (
             <div className="absolute inset-0 z-50 flex items-center justify-center p-3 bg-black/85 backdrop-blur-md animate-in fade-in duration-200 overflow-y-auto">
-              <div className="relative w-full max-w-xs bg-gradient-to-b from-[#2b0c20] to-[#12020e] border border-pink-400/60 rounded-3xl p-4 shadow-2xl my-auto">
+              <div className="relative w-full max-w-xs bg-gradient-to-b from-[#450a18] to-[#1a030b] border border-amber-400/60 rounded-3xl p-4 shadow-2xl my-auto">
                 <div className="flex items-center justify-between mb-3">
                   <div className="flex items-center gap-1">
                     <Sparkles className="w-3.5 h-3.5 text-yellow-300" />
-                    <h3 className="text-xs font-serif-title font-bold text-pink-100">
-                      Thêm Lời Chúc Vào Vũ Trụ
+                    <h3 className="text-xs font-serif font-bold text-amber-100">
+                      Gửi Lời Chúc Năm Mới 🧧
                     </h3>
                   </div>
                   <button
                     onClick={() => setIsAddWishModalOpen(false)}
-                    className="p-1.5 rounded-full bg-pink-950/90 hover:bg-pink-900 text-pink-200 border border-pink-400/40 transition cursor-pointer shadow-lg"
+                    className="p-1.5 rounded-full bg-red-950/90 hover:bg-red-900 text-amber-200 border border-amber-400/40 transition cursor-pointer shadow-lg"
                   >
                     <X className="w-3 h-3" />
                   </button>
@@ -1111,22 +1279,22 @@ export default function CosmicMultiverse({ onBackToHome }) {
                   <textarea
                     value={newWishText}
                     onChange={(e) => setNewWishText(e.target.value)}
-                    placeholder="Nhập lời chúc 20/10 ngọt ngào gửi người yêu..."
+                    placeholder="Nhập lời chúc sang năm mới ngọt ngào gửi người yêu..."
                     rows={3}
-                    className="w-full bg-pink-950/60 border border-pink-400/40 rounded-xl p-2.5 text-pink-100 text-xs placeholder-pink-400/50 focus:outline-none focus:border-pink-400 resize-none mb-2.5"
+                    className="w-full bg-red-950/70 border border-amber-400/40 rounded-xl p-2.5 text-amber-50 text-xs placeholder-rose-300/50 focus:outline-none focus:border-amber-300 resize-none mb-2.5"
                     maxLength={120}
                     required
                   />
                   <div className="flex items-center justify-between">
-                    <span className="text-[9px] text-pink-300/70">
+                    <span className="text-[9px] text-amber-200/70">
                       {120 - newWishText.length} ký tự
                     </span>
                     <button
                       type="submit"
-                      className="flex items-center gap-1 px-4 py-1.5 rounded-full bg-gradient-to-r from-rose-600 to-pink-600 hover:from-rose-500 hover:to-pink-500 text-white text-[11px] font-semibold shadow-lg transition cursor-pointer"
+                      className="flex items-center gap-1 px-4 py-1.5 rounded-full bg-gradient-to-r from-red-600 to-amber-500 hover:from-red-500 hover:to-amber-400 text-white text-[11px] font-semibold shadow-lg transition cursor-pointer"
                     >
                       <Send className="w-3 h-3" />
-                      <span>Gửi Vào Vũ Trụ</span>
+                      <span>Gửi Lời Chúc</span>
                     </button>
                   </div>
                 </form>

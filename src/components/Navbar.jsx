@@ -37,7 +37,7 @@ export default function Navbar({ activeTab, setActiveTab }) {
 
   const tabs = [
     { id: 'home', label: 'Trang Chủ', icon: Heart, shortLabel: 'Trang Chủ' },
-    { id: 'wishes', label: 'Vũ Trụ Lời Chúc', icon: Sparkles, shortLabel: 'Lời Chúc' },
+    { id: 'wishes', label: 'Pháo Hoa Tết', icon: Sparkles, shortLabel: 'Pháo Hoa' },
     { id: 'bucketlist', label: 'Ước Mơ', icon: ListTodo, shortLabel: 'Ước Mơ' },
     { id: 'plant', label: 'Cây Yêu', icon: Sprout, shortLabel: 'Cây Yêu' },
     { id: 'heartbeat', label: 'Chạm Tay', icon: HeartPulse, shortLabel: 'Chạm Tay' },
@@ -122,12 +122,12 @@ export default function Navbar({ activeTab, setActiveTab }) {
                 <span className="font-serif font-bold text-xs sm:text-base text-slate-800 tracking-wide group-hover:text-rose-600 transition whitespace-nowrap">
                   Bí Mật Đôi Ta
                 </span>
-                <span className="text-[10px] text-rose-500 font-bold hidden sm:inline-block bg-rose-100/80 px-1.5 py-0.2 rounded-full whitespace-nowrap">
-                  B & H 💕
+                <span className="text-[10px] text-red-600 font-bold hidden sm:inline-block bg-amber-100/90 border border-amber-300/70 px-1.5 py-0.2 rounded-full whitespace-nowrap">
+                  🌸 Tết 🧧
                 </span>
               </div>
               <span className="text-[10px] text-rose-500 font-cursive truncate max-w-[90px] sm:max-w-none whitespace-nowrap">
-                {boyDisplayName} & {girlDisplayName} • Yêu thương ✨
+                {boyDisplayName} & {girlDisplayName} • Xuân Sum Vầy ✨
               </span>
             </div>
           </div>

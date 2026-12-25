@@ -62,21 +62,51 @@
   -webkit-overflow-scrolling: touch;
 }
 
-/* Floating animation */
+/* Floating & falling animations */
 @keyframes floatParticle {
   0% {
     transform: translateY(105vh) scale(0.6) rotate(0deg);
     opacity: 0;
   }
   15% {
-    opacity: 0.7;
+    opacity: 0.75;
   }
   85% {
-    opacity: 0.7;
+    opacity: 0.75;
   }
   100% {
     transform: translateY(-10vh) scale(1.1) rotate(360deg);
     opacity: 0;
+  }
+}
+
+@keyframes fallPetal {
+  0% {
+    transform: translateY(-10vh) translateX(0px) rotate(0deg) scale(0.75);
+    opacity: 0;
+  }
+  12% {
+    opacity: 0.9;
+  }
+  50% {
+    transform: translateY(48vh) translateX(28px) rotate(180deg) scale(1);
+    opacity: 0.85;
+  }
+  88% {
+    opacity: 0.8;
+  }
+  100% {
+    transform: translateY(105vh) translateX(-18px) rotate(360deg) scale(0.85);
+    opacity: 0;
+  }
+}
+
+@keyframes swayLantern {
+  0%, 100% {
+    transform: rotate(-4deg);
+  }
+  50% {
+    transform: rotate(4deg);
   }
 }
 
@@ -85,6 +115,19 @@
   pointer-events: none;
   z-index: 10;
   animation: floatParticle linear infinite;
+}
+
+.falling-petal {
+  position: fixed;
+  top: -10vh;
+  pointer-events: none;
+  z-index: 10;
+  animation: fallPetal linear infinite;
+}
+
+.swaying-lantern {
+  transform-origin: top center;
+  animation: swayLantern 4.2s ease-in-out infinite;
 }
 
 /* Custom romantic scrollbar */
@@ -122,9 +165,10 @@
   width: 260px;
   height: 180px;
   position: relative;
-  background: linear-gradient(135deg, #fce7f3 0%, #fbcfe8 100%);
-  border-radius: 12px;
-  box-shadow: 0 15px 35px rgba(0, 0, 0, 0.5), 0 0 25px rgba(244, 114, 182, 0.25);
+  background: linear-gradient(135deg, #dc2626 0%, #991b1b 100%);
+  border: 2px solid rgba(253, 224, 71, 0.7);
+  border-radius: 14px;
+  box-shadow: 0 15px 35px rgba(0, 0, 0, 0.55), 0 0 28px rgba(251, 191, 36, 0.3);
   transition: transform 0.5s ease;
   transform-style: preserve-3d;
 }
@@ -142,19 +186,19 @@
   left: 0;
   width: 0;
   height: 0;
-  border-left: 130px solid transparent;
-  border-right: 130px solid transparent;
-  border-top: 105px solid #f472b6;
+  border-left: 128px solid transparent;
+  border-right: 128px solid transparent;
+  border-top: 105px solid #b91c1c;
   transform-origin: top;
   transition: transform 0.8s cubic-bezier(0.4, 0, 0.2, 1), z-index 0.2s;
   z-index: 5;
-  filter: drop-shadow(0 3px 5px rgba(0, 0, 0, 0.2));
+  filter: drop-shadow(0 3px 5px rgba(0, 0, 0, 0.35));
 }
 
 @media (min-width: 640px) {
   .cosmic-envelope .flap {
-    border-left-width: 190px;
-    border-right-width: 190px;
+    border-left-width: 188px;
+    border-right-width: 188px;
     border-top-width: 150px;
   }
 }
@@ -176,9 +220,9 @@
   left: 0;
   width: 0;
   height: 0;
-  border-left: 130px solid #fbcfe8;
+  border-left: 128px solid #dc2626;
   border-top: 90px solid transparent;
-  border-bottom: 90px solid #f9a8d4;
+  border-bottom: 90px solid #991b1b;
   border-radius: 0 0 0 12px;
 }
 
@@ -189,20 +233,20 @@
   right: 0;
   width: 0;
   height: 0;
-  border-right: 130px solid #fbcfe8;
+  border-right: 128px solid #dc2626;
   border-top: 90px solid transparent;
-  border-bottom: 90px solid #f9a8d4;
+  border-bottom: 90px solid #991b1b;
   border-radius: 0 0 12px 0;
 }
 
 @media (min-width: 640px) {
   .cosmic-envelope .pocket::before {
-    border-left-width: 190px;
+    border-left-width: 188px;
     border-top-width: 125px;
     border-bottom-width: 125px;
   }
   .cosmic-envelope .pocket::after {
-    border-right-width: 190px;
+    border-right-width: 188px;
     border-top-width: 125px;
     border-bottom-width: 125px;
   }
