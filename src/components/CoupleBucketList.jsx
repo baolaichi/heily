@@ -182,17 +182,17 @@ export default function CoupleBucketList() {
   const progressPercent = items.length > 0 ? Math.round((completedCount / items.length) * 100) : 0;
 
   return (
-    <div className="py-4 max-w-3xl mx-auto space-y-6 text-center animate-in fade-in">
+    <div className="h-full min-h-0 max-w-3xl w-full mx-auto flex flex-col overflow-hidden text-center animate-in fade-in py-1 sm:py-3 gap-3 sm:gap-4">
       
       {/* Header */}
-      <div className="space-y-1">
-        <h2 className="font-serif font-bold text-2xl sm:text-4xl text-slate-800">
+      <div className="shrink-0 space-y-0.5">
+        <h2 className="font-serif font-bold text-xl sm:text-3xl text-slate-800">
           Ước Mơ Đôi Ta 📝
         </h2>
       </div>
 
       {/* Progress Card */}
-      <div className="glass-card rounded-3xl p-4 sm:p-6 border border-rose-200/90 shadow-md bg-gradient-to-r from-rose-50/70 via-white to-pink-50/70 text-left space-y-3">
+      <div className="shrink-0 glass-card rounded-3xl p-3.5 sm:p-5 border border-rose-200/90 shadow-md bg-gradient-to-r from-rose-50/70 via-white to-pink-50/70 text-left space-y-2.5">
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-2">
             <Trophy className="w-5 h-5 text-amber-500" />
@@ -234,7 +234,7 @@ export default function CoupleBucketList() {
       </div>
 
       {/* Filter and Add Button */}
-      <div className="flex items-center justify-between flex-wrap gap-2">
+      <div className="shrink-0 flex items-center justify-between flex-wrap gap-2">
         {/* Filter Pills */}
         <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar py-1">
           {categories.map((c) => (
@@ -264,8 +264,8 @@ export default function CoupleBucketList() {
         </button>
       </div>
 
-      {/* Bucket List Items */}
-      <div className="space-y-2.5 text-left">
+      {/* Bucket List Items (chỉ cuộn nội bộ khi danh sách dài) */}
+      <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain space-y-2.5 text-left pr-0.5 pb-16 sm:pb-4">
         {filteredItems.length === 0 ? (
           <div className="p-8 sm:p-12 text-center bg-white/70 rounded-3xl border-2 border-dashed border-rose-200 text-slate-500 space-y-3">
             <div className="w-14 h-14 mx-auto rounded-full bg-rose-50 flex items-center justify-center text-2xl shadow-inner">

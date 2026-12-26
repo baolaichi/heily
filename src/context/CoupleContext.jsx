@@ -1,8 +1,7 @@
 import React, { createContext, useContext, useState, useEffect } from 'react';
 import { coupleConfig as defaultConfig } from '../data/config';
 import { saveSongToDB, getAllSongsFromDB, deleteSongFromDB } from '../utils/musicDB';
-import { 
-  syncPushToCloud, syncPullFromCloud, 
+import { syncPushToCloud, syncPullFromCloud, 
   subscribeToFirebase,
   generateSyncCode, parseSyncCode, 
   getFirebaseUrl, setFirebaseUrl,
@@ -11,6 +10,7 @@ import {
   isCloudinaryConfigured, uploadMediaToCloudinary,
   syncPushCustomSongs, syncPullCustomSongs
 } from '../utils/cloudSync';
+import { fetchRealTetTracksOnline } from '../utils/tetMelodySynth';
 import { notifyStatusUpdate, notifyUpcomingEvent } from '../utils/notificationService';
 
 const CoupleContext = createContext(null);
@@ -37,6 +37,7 @@ export function CoupleProvider({ children }) {
 
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
   const [customSongs, setCustomSongs] = useState([]);
+  const [onlineTetSongs, setOnlineTetSongs] = useState([]);
   const [activePlaylist, setActivePlaylist] = useState(defaultConfig.playlist);
   const [directPlayTrack, setDirectPlayTrack] = useState(null);
   const [cloudStatus, setCloudStatus] = useState('idle'); // 'idle' | 'syncing' | 'synced' | 'error'
@@ -92,9 +93,18 @@ export function CoupleProvider({ children }) {
     setDirectPlayTrack({ ...track, timestamp: Date.now() });
   };
 
-  // Tải danh sách bài hát tự upload từ IndexedDB & Firebase Cloud khi mở trang
+  // Tải danh sách bài hát tự upload + nhạc Tết trực tuyến khi mở trang
   useEffect(() => {
     loadCustomSongs();
+    fetchRealTetTracksOnline().then((tracks) => {
+      if (Array.isArray(tracks) && tracks.length > 0) {
+        setOnlineTetSongs(tracks);
+        setActivePlaylist((prev) => {
+          const seen = new Set(prev.map((s) => s.id));
+          return [...prev, ...tracks.filter((t) => !seen.has(t.id))];
+        });
+      }
+    });
 
     const unsubSongs = subscribeToFirebase('customSongs', async (remoteSongs) => {
       if (Array.isArray(remoteSongs)) {
@@ -198,7 +208,7 @@ export function CoupleProvider({ children }) {
         const prevTime = prev.lastUpdated ? new Date(prev.lastUpdated).getTime() : 0;
         const cloudTime = cloudData.lastUpdated ? new Date(cloudData.lastUpdated).getTime() : 0;
 
-        if (!prev.isConfigured || cloudTime >= prevTime || !prev.lastUpdated) {
+        if (!prev.isConfigured || !prev.lastUpdated || cloudTime > prevTime) {
           const merged = {
             ...prev,
             ...cloudData,
@@ -237,7 +247,9 @@ export function CoupleProvider({ children }) {
       ];
 
       setCustomSongs(mergedCustom);
-      setActivePlaylist([...defaultConfig.playlist, ...mergedCustom]);
+      const baseWithTet = [...defaultConfig.playlist, ...onlineTetSongs];
+      const baseIds = new Set(baseWithTet.map((s) => s.id));
+      setActivePlaylist([...baseWithTet, ...mergedCustom.filter((c) => !baseIds.has(c.id))]);
     } catch (err) {
       console.error('Lỗi khi gộp danh sách nhạc:', err);
     }
@@ -263,7 +275,9 @@ export function CoupleProvider({ children }) {
       ];
 
       setCustomSongs(mergedCustom);
-      setActivePlaylist([...defaultConfig.playlist, ...mergedCustom]);
+      const baseWithTet = [...defaultConfig.playlist, ...onlineTetSongs];
+      const baseIds = new Set(baseWithTet.map((s) => s.id));
+      setActivePlaylist([...baseWithTet, ...mergedCustom.filter((c) => !baseIds.has(c.id))]);
     } catch (err) {
       console.error('Lỗi khi tải nhạc:', err);
     }
@@ -330,37 +344,40 @@ export function CoupleProvider({ children }) {
     await syncPushCustomSongs(nextCustom);
   };
 
-  // Lưu thông tin và tự động đẩy lên Cloud Sync
+  // Lưu thông tin và tự động đẩy lên Cloud Sync (functional update tránh ghi đè chéo)
   const saveCoupleData = (newData) => {
-    const updated = {
-      ...coupleData,
-      ...newData,
-      isConfigured: true,
-      lastUpdated: new Date().toISOString(),
-      boy: { ...coupleData.boy, ...(newData.boy || {}) },
-      girl: { ...coupleData.girl, ...(newData.girl || {}) },
-      events: Array.isArray(newData.events) ? newData.events : coupleData.events,
-    };
+    let updatedSnapshot = null;
 
-    setCoupleData(updated);
-
-    try {
-      localStorage.setItem('couple_custom_data', JSON.stringify(updated));
-    } catch (err) {
-      console.error('Failed to save to localStorage:', err);
-    }
-
-    // Đẩy lên đám mây ngay lập tức để thiết bị khác nhận được
-    setCloudStatus('syncing');
-    syncPushToCloud(updated).then((ok) => {
-      if (ok) {
-        setCloudStatus('synced');
-        setCloudError(null);
-      } else {
-        setCloudStatus('error');
-        setCloudError(getLastCloudError() || 'network_error');
+    setCoupleData((prev) => {
+      updatedSnapshot = {
+        ...prev,
+        ...newData,
+        isConfigured: true,
+        lastUpdated: new Date().toISOString(),
+        boy: { ...prev.boy, ...(newData.boy || {}) },
+        girl: { ...prev.girl, ...(newData.girl || {}) },
+        events: Array.isArray(newData.events) ? newData.events : prev.events,
+      };
+      try {
+        localStorage.setItem('couple_custom_data', JSON.stringify(updatedSnapshot));
+      } catch (err) {
+        console.error('Failed to save to localStorage:', err);
       }
+      return updatedSnapshot;
     });
+
+    if (updatedSnapshot) {
+      setCloudStatus('syncing');
+      syncPushToCloud(updatedSnapshot).then((ok) => {
+        if (ok) {
+          setCloudStatus('synced');
+          setCloudError(null);
+        } else {
+          setCloudStatus('error');
+          setCloudError(getLastCloudError() || 'network_error');
+        }
+      });
+    }
   };
 
   // Thêm sự kiện mới

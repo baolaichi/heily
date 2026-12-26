@@ -183,10 +183,10 @@ export default function TimeCapsule() {
   };
 
   return (
-    <div className="py-4 max-w-4xl mx-auto space-y-8">
+    <div className="h-full min-h-0 max-w-4xl w-full mx-auto flex flex-col overflow-hidden py-1 sm:py-3 gap-3 sm:gap-4">
       {/* Header */}
-      <div className="text-center space-y-2">
-        <h2 className="text-2xl md:text-4xl font-serif font-bold text-slate-800">
+      <div className="shrink-0 text-center space-y-1.5">
+        <h2 className="text-xl md:text-3xl font-serif font-bold text-slate-800">
           Hộp Thư Tương Lai 💌
         </h2>
         <p className="text-xs sm:text-sm text-slate-500">
@@ -194,7 +194,7 @@ export default function TimeCapsule() {
         </p>
 
         {/* Nút viết thư mới & khôi phục */}
-        <div className="pt-2 flex flex-wrap items-center justify-center gap-3">
+        <div className="pt-1 flex flex-wrap items-center justify-center gap-2 sm:gap-3">
           <button
             onClick={() => setShowAddForm(!showAddForm)}
             className="inline-flex items-center space-x-2 px-6 py-2.5 rounded-full bg-gradient-to-r from-rose-500 via-pink-500 to-rose-600 text-white text-xs md:text-sm font-semibold shadow-md hover:scale-105 active:scale-95 transition"
@@ -214,6 +214,8 @@ export default function TimeCapsule() {
         </div>
       </div>
 
+      {/* Khu vực nội dung cuộn độc lập khi có nhiều thư / form viết thư */}
+      <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain space-y-5 pr-0.5 pb-20 sm:pb-6">
       {/* FORM THÊM THƯ MỚI */}
       {showAddForm && (
         <form onSubmit={handleSaveNewLetter} className="glass-card rounded-3xl p-6 md:p-8 border border-rose-200 shadow-xl space-y-4 animate-in fade-in">
@@ -532,6 +534,7 @@ export default function TimeCapsule() {
         })}
       </div>
       )}
+      </div>
 
       {/* Capsule Content / Passcode Dialog Modal */}
       {selectedCapsule && (

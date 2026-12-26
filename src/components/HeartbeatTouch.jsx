@@ -140,20 +140,20 @@ export default function HeartbeatTouch() {
   };
 
   return (
-    <div className="py-4 max-w-2xl mx-auto space-y-6 text-center animate-in fade-in">
+    <div className="h-full min-h-0 max-w-2xl w-full mx-auto flex flex-col justify-between overflow-hidden text-center animate-in fade-in py-1 sm:py-3 gap-2">
       
       {/* Header */}
-      <div className="space-y-1">
-        <h2 className="font-serif font-bold text-2xl sm:text-4xl text-slate-800">
+      <div className="shrink-0 space-y-0.5">
+        <h2 className="font-serif font-bold text-xl sm:text-3xl text-slate-800">
           Chạm Tay Kết Nối 💕
         </h2>
-        <p className="text-xs sm:text-sm text-slate-500">
+        <p className="text-[11px] sm:text-sm text-slate-500">
           Cùng chạm giữ Trái Tim từ hai máy để truyền nhịp đập 💕
         </p>
       </div>
 
       {/* Connection Status & Current User */}
-      <div className="glass-card p-3 rounded-2xl border border-rose-200/90 shadow-xs flex items-center justify-between flex-wrap gap-2 text-xs">
+      <div className="shrink-0 glass-card p-2.5 sm:p-3 rounded-2xl border border-rose-200/90 shadow-xs flex items-center justify-between flex-wrap gap-2 text-xs">
         <div className="flex items-center gap-2">
           <span className="text-slate-500 font-medium">Tài khoản:</span>
           <span className="px-3 py-1 rounded-full font-bold bg-white text-slate-800 border border-rose-200 shadow-2xs flex items-center gap-1.5">
@@ -175,8 +175,8 @@ export default function HeartbeatTouch() {
         </div>
       </div>
 
-      {/* KHU VỰC TRÁI TIM CHẠM TAY LỚN (CENTRAL HEARTBEAT ZONE) */}
-      <div className="relative py-8 sm:py-12 flex flex-col items-center justify-center select-none">
+      {/* KHU VỰC TRÁI TIM CHẠM TAY LỚN (CÂN GIỮA VỪA KHÍT MÀN HÌNH) */}
+      <div className="flex-1 min-h-0 relative flex flex-col items-center justify-center select-none">
         
         {/* Glow rings ambient */}
         <div className={`absolute w-64 h-64 sm:w-80 sm:h-80 rounded-full transition-all duration-700 pointer-events-none blur-3xl ${
@@ -267,7 +267,7 @@ export default function HeartbeatTouch() {
       </div>
 
       {/* Stats and Sweet Touch Log */}
-      <div className="grid grid-cols-2 gap-3 max-w-md mx-auto">
+      <div className="shrink-0 grid grid-cols-2 gap-2.5 max-w-md w-full mx-auto pb-0.5 pr-11 sm:pr-0">
         <div className="glass-card p-3 rounded-2xl border border-rose-100 shadow-xs text-center">
           <span className="text-slate-400 block text-[10px]">Tổng số lần đồng điệu</span>
           <span className="font-bold text-rose-600 text-base sm:text-lg font-serif">

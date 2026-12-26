@@ -604,6 +604,48 @@ export async function syncPushGameState(gameId, state) {
 }
 
 /**
+ * Cập nhật một nhánh con trong game (VD: farms/boy) mà không ghi đè dữ liệu của đối phương
+ */
+export async function syncPushGameSubnode(gameId, subPath, data) {
+  try {
+    const base = getFirebaseUrl().trim().replace(/\/$/, '');
+    const cleanSub = String(subPath || '').replace(/^\/+|\/+$/g, '');
+    const url = `${base}/games/${gameId}/${cleanSub}.json`;
+    const res = await fetch(url, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(data),
+    });
+    return res.ok;
+  } catch (err) {
+    console.error(`Lỗi khi cập nhật nhánh game ${subPath}:`, err);
+    return false;
+  }
+}
+
+/**
+ * Vá (PATCH) một phần dữ liệu game trên Firebase Realtime Database
+ */
+export async function syncPatchGameState(gameId, partialData) {
+  try {
+    const base = getFirebaseUrl().trim().replace(/\/$/, '');
+    const url = `${base}/games/${gameId}.json`;
+    const res = await fetch(url, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        ...partialData,
+        lastUpdated: Date.now(),
+      }),
+    });
+    return res.ok;
+  } catch (err) {
+    console.error('Lỗi khi patch trạng thái game:', err);
+    return false;
+  }
+}
+
+/**
  * Kéo trạng thái game online từ Firebase Realtime Database
  */
 export async function syncPullGameState(gameId) {

@@ -1,0 +1,5 @@
+2026/12/26-10:24:49.925 167dc Recovering log #19
+2026/12/26-10:24:49.925 167dc Level-0 table #21: started
+2026/12/26-10:24:50.011 167dc Level-0 table #21: 153 bytes OK
+2026/12/26-10:24:50.080 167dc Delete type=0 #19
+2026/12/26-10:24:50.080 167dc Delete type=3 #17

@@ -4,10 +4,12 @@ import gsap from 'gsap';
 import confetti from 'canvas-confetti';
 import {
   Sparkles, Heart, RotateCcw, Plus, X, Maximize2, Minimize2,
-  Send, Compass, ArrowRight, Volume2, VolumeX, Lock, KeyRound, Flame
+  Send, Compass, ArrowRight, Volume2, VolumeX, Lock, KeyRound, Flame,
+  Gift, Trash2, CheckCircle2
 } from 'lucide-react';
 import { useCouple } from '../context/CoupleContext';
 import { syncPushGameState, syncPullGameState, subscribeToGame } from '../utils/cloudSync';
+import { createRealFireworksController } from '../utils/realFireworks';
 
 // Danh sách ảnh kỷ niệm đặt trong thư mục public/img
 const DEFAULT_PHOTOS = [
@@ -242,6 +244,26 @@ export default function CosmicMultiverse({ onBackToHome }) {
   const [isAddWishModalOpen, setIsAddWishModalOpen] = useState(false);
   const [newWishText, setNewWishText] = useState('');
 
+  // Lì xì tạo cho đối phương rút ngay trong màn pháo hoa
+  const [isLixiModalOpen, setIsLixiModalOpen] = useState(false);
+  const [lixiModalTab, setLixiModalTab] = useState('draw'); // 'draw' | 'create'
+  const [lixiTitleInput, setLixiTitleInput] = useState('Lì Xì Đêm Giao Thừa 🧧');
+  const [lixiGiftInputs, setLixiGiftInputs] = useState([
+    '500.000đ chuyển khoản ngay 💸',
+    '200.000đ mua trà sữa & ăn vặt 🧋',
+    '100.000đ lộc đầu xuân 🌸',
+    '1 cái ôm thật chặt + 1 điều ước 😘',
+  ]);
+  const [lixiPacks, setLixiPacks] = useState(() => {
+    try {
+      const saved = localStorage.getItem('heily_firework_lixi');
+      return saved ? JSON.parse(saved) : [];
+    } catch {
+      return [];
+    }
+  });
+  const lastLixiWriteRef = useRef(0);
+
   const [customWishes, setCustomWishes] = useState(() => {
     try {
       const saved = localStorage.getItem('heily_custom_wishes');
@@ -326,10 +348,120 @@ export default function CosmicMultiverse({ onBackToHome }) {
     setIsMuted(!isMuted);
   };
 
+  // Đồng bộ bao lì xì pháo hoa 2 chiều qua Firebase + polling dự phòng
+  useEffect(() => {
+    const applyLixiRemote = (remote) => {
+      if (!remote || !Array.isArray(remote.packs)) return;
+      if (Date.now() - lastLixiWriteRef.current < 3000) return;
+      setLixiPacks(remote.packs);
+      try {
+        localStorage.setItem('heily_firework_lixi', JSON.stringify(remote.packs));
+      } catch {}
+    };
+
+    const pullLixi = () => syncPullGameState('firework_lixi').then(applyLixiRemote);
+    pullLixi();
+    const unsubLixi = subscribeToGame('firework_lixi', applyLixiRemote);
+    const poll = setInterval(pullLixi, 5000);
+    window.addEventListener('focus', pullLixi);
+
+    return () => {
+      if (typeof unsubLixi === 'function') unsubLixi();
+      clearInterval(poll);
+      window.removeEventListener('focus', pullLixi);
+    };
+  }, []);
+
   const boyName = coupleData.boy?.nickname || coupleData.boy?.name || 'Anh';
   const girlName = coupleData.girl?.nickname || coupleData.girl?.name || 'Em';
+  const partnerName = myRole === 'girl' ? boyName : girlName;
+  const myDisplayName = myRole === 'girl' ? girlName : boyName;
   const letterToName = myRole === 'girl' ? boyName : girlName;
   const letterFromName = myRole === 'girl' ? girlName : boyName;
+
+  const pendingPacksForMe = lixiPacks.filter(
+    (p) => p.senderRole !== myRole && typeof p.drawnIndex !== 'number'
+  );
+
+  const persistLixiPacks = async (nextPacks) => {
+    lastLixiWriteRef.current = Date.now();
+    setLixiPacks(nextPacks);
+    try {
+      localStorage.setItem('heily_firework_lixi', JSON.stringify(nextPacks));
+    } catch {}
+    await syncPushGameState('firework_lixi', { packs: nextPacks });
+  };
+
+  const handleCreateLixiPack = async (e) => {
+    e.preventDefault();
+    const cleaned = lixiGiftInputs.map((g) => g.trim()).filter(Boolean);
+    if (cleaned.length < 2) {
+      alert('Nhập ít nhất 2 phần quà / mệnh giá để đối phương rút nhé!');
+      return;
+    }
+
+    // Xáo trộn vị trí các phần quà trong phong bao trước khi lưu
+    const shuffled = [...cleaned];
+    for (let i = shuffled.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [shuffled[i], shuffled[j]] = [shuffled[j], shuffled[i]];
+    }
+
+    const newPack = {
+      id: `fw_lixi_${Date.now()}`,
+      senderRole: myRole,
+      senderName: myDisplayName,
+      title: lixiTitleInput.trim() || `Lì Xì Gửi ${partnerName} 🧧`,
+      gifts: shuffled,
+      drawnIndex: null,
+      drawnBy: '',
+      createdAt: new Date().toISOString(),
+    };
+
+    let basePacks = lixiPacks;
+    try {
+      const latest = await syncPullGameState('firework_lixi');
+      if (latest && Array.isArray(latest.packs)) basePacks = latest.packs;
+    } catch {}
+
+    const nextPacks = [newPack, ...basePacks.filter((p) => p.id !== newPack.id)].slice(0, 12);
+    await persistLixiPacks(nextPacks);
+    sfx.playChimes();
+    if (fireworkLauncherRef.current) fireworkLauncherRef.current();
+    setLixiModalTab('draw');
+  };
+
+  const handleDrawLixiEnvelope = async (packId, envIdx) => {
+    const targetPack = lixiPacks.find((p) => p.id === packId);
+    if (!targetPack || typeof targetPack.drawnIndex === 'number') return;
+    if (targetPack.senderRole === myRole) return;
+
+    const nextPacks = lixiPacks.map((p) =>
+      p.id === packId
+        ? {
+            ...p,
+            drawnIndex: envIdx,
+            drawnBy: myDisplayName,
+            drawnAt: new Date().toISOString(),
+          }
+        : p
+    );
+
+    await persistLixiPacks(nextPacks);
+    sfx.playChimes();
+    if (fireworkLauncherRef.current) fireworkLauncherRef.current();
+    confetti({
+      particleCount: 80,
+      spread: 90,
+      origin: { y: 0.55 },
+      colors: ['#dc2626', '#facc15', '#fb7185', '#fde047'],
+    });
+  };
+
+  const handleDeleteLixiPack = async (packId) => {
+    const nextPacks = lixiPacks.filter((p) => p.id !== packId);
+    await persistLixiPacks(nextPacks);
+  };
 
   // Đếm ngược 5 giây trình diễn pháo hoa mở màn
   useEffect(() => {
@@ -347,7 +479,7 @@ export default function CosmicMultiverse({ onBackToHome }) {
     return () => clearInterval(timer);
   }, [isAuthenticated, stage]);
 
-  // STAGE 1: CANVAS MÀN PHÁO HOA TẾT
+  // STAGE 1: CANVAS MÀN PHÁO HOA TẾT THỰC TẾ 3D
   useEffect(() => {
     if (!isAuthenticated || stage !== 1 || !fireworksCanvasRef.current || !containerRef.current) {
       return;
@@ -355,165 +487,43 @@ export default function CosmicMultiverse({ onBackToHome }) {
 
     const canvas = fireworksCanvasRef.current;
     const container = containerRef.current;
-    const ctx = canvas.getContext('2d');
-
     let width = (canvas.width = container.clientWidth || window.innerWidth);
     let height = (canvas.height = container.clientHeight || window.innerHeight);
 
-    const palette = ['#fde047', '#f43f5e', '#fb7185', '#f97316', '#38bdf8', '#a855f7', '#4ade80'];
-    const rockets = [];
-    const sparks = [];
-    const stars = Array.from({ length: 75 }, () => ({
-      x: Math.random() * width,
-      y: Math.random() * height * 0.8,
-      r: Math.random() * 1.6 + 0.5,
-      phase: Math.random() * Math.PI * 2,
-    }));
-
-    const petals = Array.from({ length: 22 }, () => ({
-      x: Math.random() * width,
-      y: Math.random() * height,
-      vy: 0.6 + Math.random() * 0.8,
-      vx: -0.4 + Math.random() * 0.8,
-      r: 3 + Math.random() * 3,
-      angle: Math.random() * Math.PI * 2,
-    }));
-
-    const explode = (x, y, baseColor) => {
-      const pan = width > 0 ? (x / width) * 2 - 1 : 0;
-      sfx.playFireworkBurst(pan);
-      const count = 48 + Math.floor(Math.random() * 28);
-      const secondaryColor = palette[Math.floor(Math.random() * palette.length)];
-      for (let i = 0; i < count; i++) {
-        const angle = (Math.PI * 2 * i) / count + (Math.random() - 0.5) * 0.2;
-        const speed = 1.6 + Math.random() * 4.2;
-        sparks.push({
-          x,
-          y,
-          vx: Math.cos(angle) * speed,
-          vy: Math.sin(angle) * speed,
-          alpha: 1,
-          decay: 0.012 + Math.random() * 0.014,
-          color: i % 3 === 0 ? secondaryColor : baseColor,
-          size: 1.6 + Math.random() * 2,
-        });
-      }
-    };
-
-    const launchRocket = (targetX, targetY) => {
-      const startX = width * (0.2 + Math.random() * 0.6);
-      const destX = targetX ?? width * (0.15 + Math.random() * 0.7);
-      const destY = targetY ?? height * (0.15 + Math.random() * 0.42);
-      const travelSteps = 26 + Math.floor(Math.random() * 12);
-      const pan = width > 0 ? (startX / width) * 2 - 1 : 0;
-      sfx.playFireworkLaunch(pan);
-      rockets.push({
-        x: startX,
-        y: height + 10,
-        vx: (destX - startX) / travelSteps,
-        vy: (destY - (height + 10)) / travelSteps,
-        stepsLeft: travelSteps,
-        color: palette[Math.floor(Math.random() * palette.length)],
-      });
-    };
+    const fw = createRealFireworksController(canvas, {
+      transparentOverlay: false,
+      withSkyExtras: true,
+      onSound: (type, pan) => {
+        if (type === 'launch') sfx.playFireworkLaunch(pan);
+        else sfx.playFireworkBurst(pan);
+      },
+    });
 
     fireworkLauncherRef.current = (clientX, clientY) => {
       const rect = canvas.getBoundingClientRect();
       if (typeof clientX === 'number' && typeof clientY === 'number') {
-        launchRocket(clientX - rect.left, clientY - rect.top);
+        fw.launch(clientX - rect.left, clientY - rect.top);
       } else {
-        launchRocket();
-        setTimeout(() => launchRocket(), 180);
-        setTimeout(() => launchRocket(), 360);
+        fw.launch();
+        setTimeout(() => fw.launch(), 220);
+        setTimeout(() => fw.launch(), 440);
       }
     };
 
     // Bắn loạt pháo hoa chào mừng ngay khi vào màn
-    launchRocket(width * 0.3, height * 0.28);
-    setTimeout(() => launchRocket(width * 0.7, height * 0.25), 250);
-    setTimeout(() => launchRocket(width * 0.5, height * 0.22), 550);
+    fw.launch(width * 0.28, height * 0.28);
+    setTimeout(() => fw.launch(width * 0.72, height * 0.24), 260);
+    setTimeout(() => fw.launch(width * 0.5, height * 0.2), 560);
 
     let frame = 0;
     let animId;
 
     const render = () => {
       frame++;
-      ctx.fillStyle = 'rgba(18, 2, 10, 0.22)';
-      ctx.fillRect(0, 0, width, height);
-
-      // Ngôi sao nhấp nháy
-      for (const s of stars) {
-        const alpha = 0.35 + 0.55 * Math.abs(Math.sin(frame * 0.03 + s.phase));
-        ctx.fillStyle = `rgba(254, 240, 138, ${alpha})`;
-        ctx.beginPath();
-        ctx.arc(s.x, s.y, s.r, 0, Math.PI * 2);
-        ctx.fill();
+      if (frame % 48 === 0) {
+        fw.launch();
       }
-
-      // Hoa đào bay nhẹ trong đêm pháo hoa
-      for (const p of petals) {
-        p.y += p.vy;
-        p.x += p.vx + Math.sin(frame * 0.02 + p.angle) * 0.35;
-        if (p.y > height + 10) {
-          p.y = -10;
-          p.x = Math.random() * width;
-        }
-        ctx.save();
-        ctx.translate(p.x, p.y);
-        ctx.rotate(frame * 0.02 + p.angle);
-        ctx.fillStyle = 'rgba(249, 168, 212, 0.78)';
-        ctx.beginPath();
-        ctx.ellipse(0, 0, p.r, p.r * 0.6, 0, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.restore();
-      }
-
-      // Tự động bắn pháo hoa định kỳ
-      if (frame % 42 === 0) {
-        launchRocket();
-      }
-
-      // Cập nhật tên lửa pháo hoa
-      for (let i = rockets.length - 1; i >= 0; i--) {
-        const r = rockets[i];
-        r.x += r.vx;
-        r.y += r.vy;
-        r.stepsLeft -= 1;
-
-        ctx.fillStyle = '#fef08a';
-        ctx.beginPath();
-        ctx.arc(r.x, r.y, 2.5, 0, Math.PI * 2);
-        ctx.fill();
-
-        if (r.stepsLeft <= 0) {
-          explode(r.x, r.y, r.color);
-          rockets.splice(i, 1);
-        }
-      }
-
-      // Cập nhật tia sáng sau khi nổ
-      for (let i = sparks.length - 1; i >= 0; i--) {
-        const sp = sparks[i];
-        sp.x += sp.vx;
-        sp.y += sp.vy;
-        sp.vy += 0.045; // trọng lực
-        sp.vx *= 0.985;
-        sp.vy *= 0.985;
-        sp.alpha -= sp.decay;
-
-        if (sp.alpha <= 0) {
-          sparks.splice(i, 1);
-          continue;
-        }
-
-        ctx.globalAlpha = sp.alpha;
-        ctx.fillStyle = sp.color;
-        ctx.beginPath();
-        ctx.arc(sp.x, sp.y, sp.size, 0, Math.PI * 2);
-        ctx.fill();
-      }
-      ctx.globalAlpha = 1;
-
+      fw.step();
       animId = requestAnimationFrame(render);
     };
 
@@ -523,6 +533,7 @@ export default function CosmicMultiverse({ onBackToHome }) {
       if (!containerRef.current || !fireworksCanvasRef.current) return;
       width = fireworksCanvasRef.current.width = containerRef.current.clientWidth || window.innerWidth;
       height = fireworksCanvasRef.current.height = containerRef.current.clientHeight || window.innerHeight;
+      fw.resize(width, height);
     };
 
     window.addEventListener('resize', handleResize);
@@ -1178,6 +1189,22 @@ export default function CosmicMultiverse({ onBackToHome }) {
 
                   <button
                     type="button"
+                    onClick={() => {
+                      setLixiModalTab(pendingPacksForMe.length > 0 ? 'draw' : 'create');
+                      setIsLixiModalOpen(true);
+                    }}
+                    className={`relative flex items-center gap-1.5 px-3.5 py-2 rounded-full bg-gradient-to-r from-amber-600 to-yellow-500 hover:from-amber-500 hover:to-yellow-400 text-red-950 border border-yellow-200/80 text-xs font-bold shadow-lg transition cursor-pointer ${
+                      pendingPacksForMe.length > 0 ? 'ring-2 ring-yellow-300 animate-pulse' : ''
+                    }`}
+                  >
+                    <Gift className="w-3.5 h-3.5" />
+                    <span>
+                      Lì Xì{pendingPacksForMe.length > 0 ? ` (${pendingPacksForMe.length})` : ''}
+                    </span>
+                  </button>
+
+                  <button
+                    type="button"
                     onClick={handleOpenNewYearWishes}
                     className={`flex items-center gap-1.5 px-5 py-2 rounded-full bg-gradient-to-r from-red-600 via-rose-500 to-amber-500 text-white text-xs sm:text-sm font-bold shadow-2xl border border-amber-200/70 transition cursor-pointer ${
                       fireworkSecondsLeft === 0 ? 'animate-bounce scale-105' : 'hover:scale-105'
@@ -1329,6 +1356,230 @@ export default function CosmicMultiverse({ onBackToHome }) {
                     <div className="w-10 h-0.5 bg-gradient-to-r from-transparent via-amber-400 to-transparent"></div>
                   </div>
                 )}
+              </div>
+            </div>
+          )}
+
+          {/* MODAL: TẠO & RÚT LÌ XÌ CHO ĐỐI PHƯƠNG TRONG MÀN PHÁO HOA */}
+          {isLixiModalOpen && (
+            <div className="absolute inset-0 z-50 flex items-center justify-center p-3 bg-black/75 backdrop-blur-sm animate-in fade-in duration-200">
+              <div className="relative w-full max-w-md max-h-[86vh] flex flex-col bg-gradient-to-b from-[#450a18] to-[#1a030b] border border-amber-400/60 rounded-3xl shadow-2xl overflow-hidden text-amber-50">
+                <div className="px-4 py-3 bg-red-950/80 border-b border-amber-400/30 flex items-center justify-between gap-2 shrink-0">
+                  <div className="flex items-center gap-2">
+                    <Gift className="w-4 h-4 text-yellow-300" />
+                    <h3 className="text-xs sm:text-sm font-serif font-bold text-amber-100">
+                      Lì Xì Đón Pháo Hoa 🧧
+                    </h3>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setIsLixiModalOpen(false)}
+                    className="p-1.5 rounded-full bg-red-900/80 hover:bg-red-800 text-amber-200 border border-amber-400/40 cursor-pointer"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+
+                {/* Chuyển tab Rút / Tạo Lì Xì */}
+                <div className="px-4 py-2 bg-red-950/40 border-b border-amber-400/20 flex items-center gap-2 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => setLixiModalTab('draw')}
+                    className={`flex-1 py-1.5 rounded-full text-xs font-bold transition cursor-pointer ${
+                      lixiModalTab === 'draw'
+                        ? 'bg-gradient-to-r from-amber-500 to-yellow-400 text-red-950 shadow'
+                        : 'bg-white/10 text-amber-200 hover:bg-white/15'
+                    }`}
+                  >
+                    🎁 Rút Lì Xì ({pendingPacksForMe.length} mới)
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setLixiModalTab('create')}
+                    className={`flex-1 py-1.5 rounded-full text-xs font-bold transition cursor-pointer ${
+                      lixiModalTab === 'create'
+                        ? 'bg-gradient-to-r from-red-600 to-amber-500 text-white shadow'
+                        : 'bg-white/10 text-amber-200 hover:bg-white/15'
+                    }`}
+                  >
+                    ✍️ Tạo Cho {partnerName}
+                  </button>
+                </div>
+
+                <div className="flex-1 overflow-y-auto overscroll-contain p-4 space-y-3">
+                  {lixiModalTab === 'draw' ? (
+                    lixiPacks.length === 0 ? (
+                      <div className="text-center py-6 space-y-3">
+                        <div className="text-4xl">🧧🎆</div>
+                        <p className="text-xs text-amber-200/80">
+                          Chưa có bao lì xì nào. Tạo ngay 1 bộ lì xì bất ngờ gửi {partnerName} rút nhé!
+                        </p>
+                        <button
+                          type="button"
+                          onClick={() => setLixiModalTab('create')}
+                          className="px-5 py-2 rounded-full bg-gradient-to-r from-amber-500 to-yellow-400 text-red-950 text-xs font-bold shadow cursor-pointer"
+                        >
+                          ✍️ Tạo Lì Xì Ngay
+                        </button>
+                      </div>
+                    ) : (
+                      lixiPacks.map((pack) => {
+                        const isMine = pack.senderRole === myRole;
+                        const isDrawn = typeof pack.drawnIndex === 'number';
+                        return (
+                          <div
+                            key={pack.id}
+                            className="p-3 rounded-2xl bg-red-950/65 border border-amber-400/35 space-y-2.5"
+                          >
+                            <div className="flex items-start justify-between gap-2">
+                              <div>
+                                <div className="text-xs font-bold text-yellow-300">{pack.title}</div>
+                                <div className="text-[10px] text-amber-200/75">
+                                  Từ {pack.senderName} •{' '}
+                                  {isDrawn
+                                    ? `✅ ${pack.drawnBy || 'Đã'} rút trúng: "${pack.gifts[pack.drawnIndex]}"`
+                                    : isMine
+                                    ? `⏳ Đang chờ ${partnerName} chọn 1 bao...`
+                                    : '👉 Chọn 1 phong bao bên dưới để rút!'}
+                                </div>
+                              </div>
+                              {isMine && (
+                                <button
+                                  type="button"
+                                  onClick={() => handleDeleteLixiPack(pack.id)}
+                                  className="p-1 text-rose-300/70 hover:text-rose-200 cursor-pointer"
+                                  title="Xóa bộ lì xì này"
+                                >
+                                  <Trash2 className="w-3.5 h-3.5" />
+                                </button>
+                              )}
+                            </div>
+
+                            <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+                              {pack.gifts.map((giftText, envIdx) => {
+                                const pickedThis = isDrawn && pack.drawnIndex === envIdx;
+                                const canDraw = !isDrawn && !isMine;
+                                const showContent = isDrawn || isMine;
+
+                                return (
+                                  <button
+                                    key={`${pack.id}-${envIdx}`}
+                                    type="button"
+                                    disabled={!canDraw}
+                                    onClick={() => handleDrawLixiEnvelope(pack.id, envIdx)}
+                                    className={`p-2.5 rounded-xl border text-center transition min-h-[76px] flex flex-col items-center justify-center gap-1 ${
+                                      pickedThis
+                                        ? 'bg-gradient-to-br from-yellow-400 to-amber-500 border-yellow-100 text-red-950 font-bold shadow-lg scale-[1.02]'
+                                        : isDrawn
+                                        ? 'bg-red-950/50 border-amber-400/20 text-amber-200/60'
+                                        : canDraw
+                                        ? 'bg-gradient-to-b from-red-600 to-red-800 border-amber-300/80 text-yellow-200 hover:scale-105 hover:border-yellow-200 shadow-md cursor-pointer'
+                                        : 'bg-red-900/40 border-amber-400/25 text-amber-100/85 cursor-default'
+                                    }`}
+                                  >
+                                    <span className="text-xl leading-none">
+                                      {pickedThis ? '🎉' : showContent ? '✉️' : '🧧'}
+                                    </span>
+                                    <span className="text-[11px] leading-snug line-clamp-2">
+                                      {showContent ? giftText : `Bao #${envIdx + 1}`}
+                                    </span>
+                                  </button>
+                                );
+                              })}
+                            </div>
+                          </div>
+                        );
+                      })
+                    )
+                  ) : (
+                    <form onSubmit={handleCreateLixiPack} className="space-y-3">
+                      <div>
+                        <label className="block text-[11px] font-semibold text-amber-200 mb-1">
+                          Tiêu đề phong bao
+                        </label>
+                        <input
+                          type="text"
+                          value={lixiTitleInput}
+                          onChange={(e) => setLixiTitleInput(e.target.value)}
+                          maxLength={50}
+                          className="w-full px-3 py-2 rounded-xl bg-red-950/80 border border-amber-400/40 text-xs text-amber-50 focus:outline-none focus:border-yellow-300"
+                          placeholder="Ví dụ: Lì xì Giao Thừa cho em..."
+                        />
+                      </div>
+
+                      <div className="space-y-1.5">
+                        <div className="flex items-center justify-between">
+                          <span className="text-[11px] font-semibold text-amber-200">
+                            Các bao bí mật ({lixiGiftInputs.length} bao)
+                          </span>
+                          <div className="flex items-center gap-1.5">
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setLixiGiftInputs([
+                                  '500.000đ chuyển khoản ngay 💸',
+                                  '200.000đ trà sữa & ăn vặt 🧋',
+                                  '100.000đ lấy hên đầu năm 🌸',
+                                  '1 buổi hẹn hò đi ăn thả ga 🍲',
+                                ])
+                              }
+                              className="text-[10px] px-2 py-0.5 rounded-full bg-white/10 hover:bg-white/20 text-amber-200 cursor-pointer"
+                            >
+                              Gợi ý tiền + quà
+                            </button>
+                            {lixiGiftInputs.length < 6 && (
+                              <button
+                                type="button"
+                                onClick={() => setLixiGiftInputs((prev) => [...prev, ''])}
+                                className="text-[10px] px-2 py-0.5 rounded-full bg-amber-500/30 hover:bg-amber-500/50 text-yellow-200 cursor-pointer"
+                              >
+                                + Thêm bao
+                              </button>
+                            )}
+                          </div>
+                        </div>
+
+                        {lixiGiftInputs.map((val, idx) => (
+                          <div key={idx} className="flex items-center gap-1.5">
+                            <span className="text-xs w-5 text-center">🧧</span>
+                            <input
+                              type="text"
+                              value={val}
+                              onChange={(e) => {
+                                const next = [...lixiGiftInputs];
+                                next[idx] = e.target.value;
+                                setLixiGiftInputs(next);
+                              }}
+                              placeholder={`Nội dung bao #${idx + 1} (tiền / quà / điều ước...)`}
+                              maxLength={60}
+                              className="flex-1 px-2.5 py-1.5 rounded-xl bg-red-950/80 border border-amber-400/35 text-xs text-amber-50 focus:outline-none focus:border-yellow-300"
+                            />
+                            {lixiGiftInputs.length > 2 && (
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setLixiGiftInputs((prev) => prev.filter((_, i) => i !== idx))
+                                }
+                                className="p-1 text-rose-300/75 hover:text-rose-200 cursor-pointer"
+                                title="Bỏ bao này"
+                              >
+                                <X className="w-3.5 h-3.5" />
+                              </button>
+                            )}
+                          </div>
+                        ))}
+                      </div>
+
+                      <button
+                        type="submit"
+                        className="w-full py-2.5 rounded-full bg-gradient-to-r from-amber-500 via-yellow-400 to-amber-500 text-red-950 text-xs font-bold shadow-lg hover:scale-[1.01] transition flex items-center justify-center gap-1.5 cursor-pointer"
+                      >
+                        <CheckCircle2 className="w-4 h-4" />
+                        <span>Gửi Lì Xì Cho {partnerName} Rút 🧧</span>
+                      </button>
+                    </form>
+                  )}
+                </div>
               </div>
             </div>
           )}

@@ -2,7 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { 
   Heart, CalendarHeart, Mail, Settings,
   Bell, BellRing, ListTodo, Sprout, HeartPulse, ShieldCheck, 
-  KeyRound, Eye, EyeOff, X, Sparkles, Camera 
+  KeyRound, Eye, EyeOff, X, Sparkles, Camera, Trees 
 } from 'lucide-react';
 import confetti from 'canvas-confetti';
 import { useCouple } from '../context/CoupleContext';
@@ -41,6 +41,7 @@ export default function Navbar({ activeTab, setActiveTab }) {
     { id: 'wishes', label: 'Pháo Hoa Tết', icon: Sparkles, shortLabel: 'Pháo Hoa' },
     { id: 'bucketlist', label: 'Ước Mơ', icon: ListTodo, shortLabel: 'Ước Mơ' },
     { id: 'plant', label: 'Cây Đào', icon: Sprout, shortLabel: 'Cây Đào' },
+    { id: 'farm', label: 'Nông Trại 3D', icon: Trees, shortLabel: 'Nông Trại' },
     { id: 'heartbeat', label: 'Chạm Tay', icon: HeartPulse, shortLabel: 'Chạm Tay' },
     { id: 'timeline', label: 'Kỷ Niệm', icon: CalendarHeart, shortLabel: 'Kỷ Niệm' },
     { id: 'capsule', label: 'Hộp Thư', icon: Mail, shortLabel: 'Hộp Thư' },

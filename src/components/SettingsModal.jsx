@@ -8,7 +8,7 @@ import { useCouple } from '../context/CoupleContext';
 import VietnameseDatePicker from './VietnameseDatePicker';
 import { formatVietnameseFull } from '../utils/dateUtils';
 import { getNotificationPermission, requestNotificationPermission, sendLocalNotification, playNotificationChime } from '../utils/notificationService';
-import { isCloudinaryConfigured } from '../utils/cloudSync';
+import { isCloudinaryConfigured, compressImageToBase64 } from '../utils/cloudSync';
 
 export default function SettingsModal({ onLockPage }) {
   const { 
@@ -56,13 +56,18 @@ export default function SettingsModal({ onLockPage }) {
   const [syncFeedback, setSyncFeedback] = useState('');
 
   const [saveSuccess, setSaveSuccess] = useState(false);
+  const [avatarSavedRole, setAvatarSavedRole] = useState(null);
   const boyFileInputRef = useRef(null);
   const girlFileInputRef = useRef(null);
   const musicModalFileInputRef = useRef(null);
+  const wasOpenRef = useRef(false);
 
-  // Đồng bộ form mỗi khi coupleData cập nhật từ Cloud hoặc mở modal
-  // (Tránh ghi đè startDate về ngày hôm nay = 0 ngày khi vừa mở máy mới / reset trình duyệt)
+  // Chỉ nạp dữ liệu vào form khi vừa mở modal (tránh background sync 8s / focus làm mất ảnh vừa chọn)
   useEffect(() => {
+    const justOpened = isSettingsOpen && !wasOpenRef.current;
+    wasOpenRef.current = isSettingsOpen;
+    if (!justOpened) return;
+
     setBoyName(coupleData.boy?.name || '');
     setBoyNickname(coupleData.boy?.nickname || '');
     setBoyAvatar(coupleData.boy?.avatar || '/images/avatar-boy.svg');
@@ -90,41 +95,41 @@ export default function SettingsModal({ onLockPage }) {
 
   if (!isSettingsOpen) return null;
 
-  // Xử lý nén ảnh Base64
-  const handleImageUpload = (file, setAvatarState) => {
+  // Nén ảnh & lưu avatar ngay lập tức lên state + Cloud Sync
+  const handleImageUpload = async (e, role) => {
+    const file = e.target.files?.[0];
     if (!file) return;
 
-    const reader = new FileReader();
-    reader.onload = (e) => {
-      const img = new Image();
-      img.onload = () => {
-        const canvas = document.createElement('canvas');
-        const MAX_SIZE = 400;
-        let width = img.width;
-        let height = img.height;
+    try {
+      const dataUrl = await compressImageToBase64(file, 360, 0.82);
+      if (!dataUrl) throw new Error('Không thể đọc dữ liệu ảnh');
 
-        if (width > height) {
-          if (width > MAX_SIZE) {
-            height *= MAX_SIZE / width;
-            width = MAX_SIZE;
-          }
-        } else {
-          if (height > MAX_SIZE) {
-            width *= MAX_SIZE / height;
-            height = MAX_SIZE;
-          }
-        }
+      if (role === 'boy') {
+        setBoyAvatar(dataUrl);
+        saveCoupleData({
+          boy: {
+            ...coupleData.boy,
+            avatar: dataUrl,
+          },
+        });
+      } else {
+        setGirlAvatar(dataUrl);
+        saveCoupleData({
+          girl: {
+            ...coupleData.girl,
+            avatar: dataUrl,
+          },
+        });
+      }
 
-        canvas.width = width;
-        canvas.height = height;
-        const ctx = canvas.getContext('2d');
-        ctx.drawImage(img, 0, 0, width, height);
-        const dataUrl = canvas.toDataURL('image/jpeg', 0.85);
-        setAvatarState(dataUrl);
-      };
-      img.src = e.target.result;
-    };
-    reader.readAsDataURL(file);
+      setAvatarSavedRole(role);
+      setTimeout(() => setAvatarSavedRole(null), 2000);
+    } catch (err) {
+      console.error('Lỗi tải avatar:', err);
+      alert('Không thể đổi ảnh đại diện. Vui lòng thử chọn ảnh JPG/PNG khác!');
+    } finally {
+      if (e.target) e.target.value = '';
+    }
   };
 
   // Lưu thông tin đôi
@@ -325,9 +330,17 @@ export default function SettingsModal({ onLockPage }) {
                     ref={boyFileInputRef}
                     accept="image/*"
                     className="hidden"
-                    onChange={(e) => handleImageUpload(e.target.files?.[0], setBoyAvatar)}
+                    onChange={(e) => handleImageUpload(e, 'boy')}
                   />
                 </div>
+                <button
+                  type="button"
+                  onClick={() => boyFileInputRef.current?.click()}
+                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-rose-50 hover:bg-rose-100 border border-rose-200 text-[11px] font-semibold text-rose-600 cursor-pointer"
+                >
+                  <Camera className="w-3 h-3" />
+                  <span>{avatarSavedRole === 'boy' ? '✓ Đã cập nhật!' : 'Chọn ảnh mới'}</span>
+                </button>
                 <div className="w-full space-y-2">
                   <div>
                     <label className="block text-[11px] font-semibold text-slate-600 mb-1">Tên:</label>
@@ -385,9 +398,17 @@ export default function SettingsModal({ onLockPage }) {
                     ref={girlFileInputRef}
                     accept="image/*"
                     className="hidden"
-                    onChange={(e) => handleImageUpload(e.target.files?.[0], setGirlAvatar)}
+                    onChange={(e) => handleImageUpload(e, 'girl')}
                   />
                 </div>
+                <button
+                  type="button"
+                  onClick={() => girlFileInputRef.current?.click()}
+                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-pink-50 hover:bg-pink-100 border border-pink-200 text-[11px] font-semibold text-pink-600 cursor-pointer"
+                >
+                  <Camera className="w-3 h-3" />
+                  <span>{avatarSavedRole === 'girl' ? '✓ Đã cập nhật!' : 'Chọn ảnh mới'}</span>
+                </button>
                 <div className="w-full space-y-2">
                   <div>
                     <label className="block text-[11px] font-semibold text-slate-600 mb-1">Tên:</label>

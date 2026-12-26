@@ -1,11 +1,14 @@
 /**
- * Ngân hàng ~100 câu hỏi đa dạng cho Mini-game Giải Đố 30 câu/ván:
- * - Tiểu học & Kiến thức Sư phạm Tiểu học (Toán, Tiếng Việt, Lịch sử, Địa lý, GDPT 2018, Thông tư 27)
- * - Trung học (Cấp 2 & Cấp 3: Toán, Vật Lý, Hóa Học, Sinh Học, Lịch Sử, Địa Lý)
- * - Đố vui dân gian, đố chữ & Tư duy logic
+ * Ngân hàng 3.000 câu hỏi (100 đề × 30 câu hoàn toàn khác nhau) qua 10 chủ đề:
+ * Toán Học, Giải Tích, Vật Lý, Hóa Học, Tiếng Anh, Code & Lập Trình,
+ * Nghiệp Vụ Sư Phạm Tiểu Học, Làm Đẹp & Skincare, CTDL & Giải Thuật, Tin Học Văn Phòng.
  */
+import { buildFullQuestionBank, QUIZ_TOPICS } from './quizGenerators.js';
 
-export const QUIZ_BANK = [
+export { QUIZ_TOPICS };
+export const QUIZ_EXAM_COUNT = 100;
+
+const LEGACY_QUIZ_BANK = [
   // ================= 1. TIỂU HỌC & SƯ PHẠM TIỂU HỌC =================
   {
     id: 'th-1',
@@ -820,6 +823,12 @@ export const QUIZ_BANK = [
   },
 ];
 
+const { allQuestions: QUIZ_BANK, byTopic: QUIZ_BY_TOPIC, exams: QUIZ_EXAMS } = buildFullQuestionBank(LEGACY_QUIZ_BANK);
+
+export { QUIZ_BANK };
+
+export const QUIZ_BY_ID = new Map(QUIZ_BANK.map((q) => [q.id, q]));
+
 function shuffleArray(arr) {
   const copy = [...arr];
   for (let i = copy.length - 1; i > 0; i--) {
@@ -830,23 +839,27 @@ function shuffleArray(arr) {
 }
 
 /**
- * Tạo đề thi 30 câu hoàn toàn mới mỗi ván, cân bằng 3 nhóm:
- * - Tiểu học & Sư phạm (10 câu)
- * - Cấp 2 & Cấp 3 (12 câu)
- * - Đố vui & Logic (8 câu)
+ * Tạo đề thi 30 câu:
+ * - Nếu truyền `examNumber` (1..100): trả về Đề số tương ứng (100 đề hoàn toàn khác nhau, 0 trùng câu).
+ * - Nếu chọn `topicId` (không phải 'all'): lấy ngẫu nhiên 30 câu chuyên sâu theo chủ đề đó.
+ * - Mặc định (Ngẫu nhiên): trộn 3 câu × 10 chủ đề = 30 câu cân bằng toàn diện.
  */
-export function generateQuizDeck(total = 30) {
-  const primary = shuffleArray(QUIZ_BANK.filter((q) => q.id.startsWith('th-')));
-  const secondary = shuffleArray(QUIZ_BANK.filter((q) => q.id.startsWith('thcs-')));
-  const riddles = shuffleArray(QUIZ_BANK.filter((q) => q.id.startsWith('dv-')));
+export function generateQuizDeck(total = 30, examNumber = null, topicId = 'all') {
+  if (typeof examNumber === 'number' && examNumber >= 1 && examNumber <= QUIZ_EXAMS.length) {
+    return QUIZ_EXAMS[examNumber - 1].slice(0, total);
+  }
 
-  const selected = [
-    ...primary.slice(0, 10),
-    ...secondary.slice(0, 12),
-    ...riddles.slice(0, 8),
-  ];
+  if (topicId && topicId !== 'all' && Array.isArray(QUIZ_BY_TOPIC[topicId])) {
+    return shuffleArray(QUIZ_BY_TOPIC[topicId]).slice(0, total);
+  }
 
-  // Nếu cần bù thêm cho đủ `total`
+  const perTopic = Math.max(1, Math.floor(total / QUIZ_TOPICS.length));
+  const selected = [];
+  for (const topic of QUIZ_TOPICS) {
+    const pool = shuffleArray(QUIZ_BY_TOPIC[topic.id] || []);
+    selected.push(...pool.slice(0, perTopic));
+  }
+
   if (selected.length < total) {
     const usedIds = new Set(selected.map((q) => q.id));
     const remaining = shuffleArray(QUIZ_BANK.filter((q) => !usedIds.has(q.id)));

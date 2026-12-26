@@ -1,9 +1,10 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { 
   X, Heart, Smile, Music, Sparkles, Trash2, 
-  Check, Save, Disc, RefreshCw 
+  Check, Save, Disc, RefreshCw, Camera
 } from 'lucide-react';
 import { useCouple } from '../context/CoupleContext';
+import { compressImageToBase64 } from '../utils/cloudSync';
 import MusicPickerModal from './MusicPickerModal';
 
 export default function AvatarStatusModal({ isOpen, onClose }) {
@@ -14,15 +15,43 @@ export default function AvatarStatusModal({ isOpen, onClose }) {
   const [selectedEmoji, setSelectedEmoji] = useState('💭');
   const [selectedSong, setSelectedSong] = useState(null);
   const [isMusicPickerOpen, setIsMusicPickerOpen] = useState(false);
+  const [avatarUpdatedToast, setAvatarUpdatedToast] = useState(false);
+  const avatarInputRef = useRef(null);
+  const wasOpenRef = useRef(false);
 
-  // Sync state whenever modal opens
+  // Sync state chỉ khi vừa mở modal
   useEffect(() => {
+    const justOpened = isOpen && !wasOpenRef.current;
+    wasOpenRef.current = isOpen;
+    if (!justOpened) return;
+
     const currentPerson = activeRole === 'boy' ? coupleData.boy : coupleData.girl;
     const currentStatus = currentPerson?.status || {};
     setStatusText(currentStatus.text || '');
     setSelectedEmoji(currentStatus.emoji || '💭');
     setSelectedSong(currentStatus.song || null);
   }, [isOpen, activeRole, coupleData]);
+
+  const handleQuickAvatarChange = async (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    try {
+      const dataUrl = await compressImageToBase64(file, 360, 0.82);
+      if (!dataUrl) throw new Error('Invalid image');
+      if (activeRole === 'boy') {
+        saveCoupleData({ boy: { ...coupleData.boy, avatar: dataUrl } });
+      } else {
+        saveCoupleData({ girl: { ...coupleData.girl, avatar: dataUrl } });
+      }
+      setAvatarUpdatedToast(true);
+      setTimeout(() => setAvatarUpdatedToast(false), 2000);
+    } catch (err) {
+      console.error('Lỗi đổi avatar:', err);
+      alert('Không thể đổi ảnh. Vui lòng thử ảnh khác!');
+    } finally {
+      if (e.target) e.target.value = '';
+    }
+  };
 
   if (!isOpen) return null;
 
@@ -117,17 +146,27 @@ export default function AvatarStatusModal({ isOpen, onClose }) {
 
           <form onSubmit={handleSaveStatus} className="p-4 sm:p-5 space-y-4">
             
-            {/* Danh tính chính chủ đã phân quyền */}
-            <div className="p-3 rounded-2xl bg-rose-100/70 border border-rose-200/90 flex items-center justify-between shadow-2xs">
-              <div className="flex items-center gap-2.5">
-                <img
-                  src={activeRole === 'boy' ? coupleData.boy.avatar : coupleData.girl.avatar}
-                  alt={activeRole}
-                  className="w-9 h-9 rounded-full object-cover border-2 border-white shadow-xs"
-                />
-                <div className="text-left">
-                  <div className="text-xs font-bold text-slate-800 flex items-center gap-1.5">
-                    <span>{activeRole === 'boy' ? boyName : girlName}</span>
+            {/* Danh tính chính chủ + nút Đổi Ảnh Avatar trực tiếp */}
+            <div className="p-3 rounded-2xl bg-rose-100/70 border border-rose-200/90 flex items-center justify-between shadow-2xs gap-2">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <button
+                  type="button"
+                  onClick={() => avatarInputRef.current?.click()}
+                  className="relative shrink-0 cursor-pointer group"
+                  title="Chạm để đổi ảnh đại diện"
+                >
+                  <img
+                    src={activeRole === 'boy' ? coupleData.boy.avatar : coupleData.girl.avatar}
+                    alt={activeRole}
+                    className="w-11 h-11 rounded-full object-cover border-2 border-white shadow-xs"
+                  />
+                  <span className="absolute -bottom-0.5 -right-0.5 w-5 h-5 rounded-full bg-rose-500 text-white flex items-center justify-center shadow">
+                    <Camera className="w-3 h-3" />
+                  </span>
+                </button>
+                <div className="text-left min-w-0">
+                  <div className="text-xs font-bold text-slate-800 flex items-center gap-1.5 flex-wrap">
+                    <span className="truncate">{activeRole === 'boy' ? boyName : girlName}</span>
                     <span className="text-[10px] text-rose-600 bg-rose-200/80 px-2 py-0.2 rounded-full font-semibold">
                       Chính chủ 🔒
                     </span>
@@ -137,9 +176,21 @@ export default function AvatarStatusModal({ isOpen, onClose }) {
                   </div>
                 </div>
               </div>
-              <span className="text-[10px] text-rose-500 font-medium italic">
-                (Đã xác thực)
-              </span>
+              <button
+                type="button"
+                onClick={() => avatarInputRef.current?.click()}
+                className="shrink-0 inline-flex items-center gap-1 px-2.5 py-1.5 rounded-full bg-white hover:bg-rose-50 border border-rose-200 text-[11px] font-semibold text-rose-600 shadow-2xs cursor-pointer"
+              >
+                <Camera className="w-3 h-3" />
+                <span>{avatarUpdatedToast ? '✓ Đã đổi!' : 'Đổi ảnh'}</span>
+              </button>
+              <input
+                ref={avatarInputRef}
+                type="file"
+                accept="image/*"
+                className="hidden"
+                onChange={handleQuickAvatarChange}
+              />
             </div>
 
             {/* Ô nhập suy nghĩ */}

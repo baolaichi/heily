@@ -4,6 +4,7 @@ import {
   Flame, Heart, Disc, Volume2, Globe, Loader2, Radio
 } from 'lucide-react';
 import { CURATED_MUSIC_LIBRARY } from '../data/musicLibrary';
+import { playTetSynthTrack, stopTetSynthTrack } from '../utils/tetMelodySynth';
 
 export default function MusicPickerModal({ isOpen, onClose, onSelectSong, currentSongId }) {
   const [searchTerm, setSearchTerm] = useState('');
@@ -15,20 +16,22 @@ export default function MusicPickerModal({ isOpen, onClose, onSelectSong, curren
   const searchTimeoutRef = useRef(null);
 
   const quickSearchTags = [
+    'Ngày Tết Quê Em',
+    'Tết Đong Đầy',
+    'Mùa Xuân Ơi',
+    'Chuyện Cũ Bỏ Qua',
+    'Đi Để Trở Về',
     'Sơn Tùng M-TP',
     'Hoàng Dũng',
     'Đức Phúc',
-    'Vũ.',
     'SOOBIN',
-    'Đen Vâu',
-    'AMEE',
-    'Chillies',
     'Lofi Chill'
   ];
 
   // Cleanup audio preview khi unmount hoặc đóng modal
   useEffect(() => {
     return () => {
+      stopTetSynthTrack();
       if (previewAudioRef.current) {
         previewAudioRef.current.pause();
         previewAudioRef.current = null;
@@ -105,26 +108,36 @@ export default function MusicPickerModal({ isOpen, onClose, onSelectSong, curren
 
   if (!isOpen) return null;
 
-  // Xử lý nghe thử đoạn nhạc
+  // Xử lý nghe thử đoạn nhạc (hỗ trợ cả synth://tet/...)
   const togglePreview = (song, e) => {
     e.stopPropagation();
     if (previewTrackId === song.id) {
+      stopTetSynthTrack();
       if (previewAudioRef.current) {
         previewAudioRef.current.pause();
       }
       setPreviewTrackId(null);
     } else {
+      stopTetSynthTrack();
       if (previewAudioRef.current) {
         previewAudioRef.current.pause();
       }
-      previewAudioRef.current = new Audio(song.url);
-      previewAudioRef.current.play().catch(() => {});
-      previewAudioRef.current.onended = () => setPreviewTrackId(null);
-      setPreviewTrackId(song.id);
+      if (song.url?.startsWith('synth://')) {
+        setPreviewTrackId(song.id);
+        playTetSynthTrack(song.url, {
+          onEnded: () => setPreviewTrackId(null),
+        });
+      } else {
+        previewAudioRef.current = new Audio(song.url);
+        previewAudioRef.current.play().catch(() => {});
+        previewAudioRef.current.onended = () => setPreviewTrackId(null);
+        setPreviewTrackId(song.id);
+      }
     }
   };
 
   const handleSelect = (song) => {
+    stopTetSynthTrack();
     if (previewAudioRef.current) {
       previewAudioRef.current.pause();
       setPreviewTrackId(null);
@@ -134,6 +147,7 @@ export default function MusicPickerModal({ isOpen, onClose, onSelectSong, curren
   };
 
   const handleCloseModal = () => {
+    stopTetSynthTrack();
     if (previewAudioRef.current) {
       previewAudioRef.current.pause();
       setPreviewTrackId(null);

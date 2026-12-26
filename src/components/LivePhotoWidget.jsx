@@ -610,7 +610,7 @@ export default function LivePhotoWidget({ onBackToHome }) {
   const currentPhotoReactions = activePhoto?.reactions || {};
 
   return (
-    <div className="w-full max-w-md mx-auto my-2 sm:my-4 px-1">
+    <div className="w-full max-w-md mx-auto flex-1 h-full min-h-0 flex flex-col overflow-hidden px-0.5 sm:px-1">
       {/* In-App Toast Popup khi có ảnh / reaction mới */}
       {inAppToast && (
         <div
@@ -645,10 +645,10 @@ export default function LivePhotoWidget({ onBackToHome }) {
         </div>
       )}
 
-      {/* Khung Studio Locket Gọn Đẹp */}
-      <div className="rounded-[2.2rem] p-3.5 sm:p-5 border-2 border-rose-200/90 shadow-[0_24px_60px_-15px_rgba(244,63,94,0.28)] bg-gradient-to-b from-white via-rose-50/45 to-pink-50/60 relative overflow-hidden">
+      {/* Khung Studio Locket Zin Màn Hình */}
+      <div className="flex-1 min-h-0 flex flex-col overflow-hidden rounded-[1.75rem] sm:rounded-[2.2rem] p-2.5 sm:p-4 border-2 border-rose-200/90 shadow-[0_24px_60px_-15px_rgba(244,63,94,0.28)] bg-gradient-to-b from-white via-rose-50/45 to-pink-50/60 relative">
         {/* Top Bar Gọn */}
-        <div className="flex items-center justify-between gap-2 mb-3">
+        <div className="shrink-0 flex items-center justify-between gap-2 mb-1.5 sm:mb-2">
           {onBackToHome ? (
             <button
               type="button"
@@ -694,7 +694,7 @@ export default function LivePhotoWidget({ onBackToHome }) {
         </div>
 
         {/* Bộ lọc nhanh ảnh theo người gửi */}
-        <div className="flex items-center justify-center gap-1.5 mb-3">
+        <div className="shrink-0 flex items-center justify-center gap-1.5 mb-1.5 sm:mb-2">
           {[
             { id: 'all', label: `Tất cả (${allPhotosRaw.length})` },
             { id: partnerRole, label: `Của ${partnerName} (${allPhotosRaw.filter(p => p.senderRole === partnerRole).length})` },
@@ -718,13 +718,13 @@ export default function LivePhotoWidget({ onBackToHome }) {
           ))}
         </div>
 
-        {/* KHUNG LOCKET CHÍNH (XEM ẢNH HOẶC CAMERA TRỰC TIẾP) */}
-        <div className="p-1.5 rounded-[2rem] bg-white border border-rose-100 shadow-xl">
+        {/* KHUNG LOCKET CHÍNH CO GIÃN THEO MÀN HÌNH */}
+        <div className="flex-1 min-h-[160px] p-1 sm:p-1.5 rounded-[1.6rem] sm:rounded-[2rem] bg-white border border-rose-100 shadow-lg flex overflow-hidden">
           <div
             onTouchStart={!isCameraOpen ? handleTouchStart : undefined}
             onTouchMove={!isCameraOpen ? handleTouchMove : undefined}
             onTouchEnd={!isCameraOpen ? handleTouchEnd : undefined}
-            className="relative rounded-[1.65rem] overflow-hidden aspect-square bg-slate-950 group select-none"
+            className="relative w-full h-full rounded-[1.35rem] sm:rounded-[1.65rem] overflow-hidden bg-slate-950 group select-none"
           >
             {/* CHẾ ĐỘ CAMERA TRỰC TIẾP NGAY TRONG KHUNG */}
             {isCameraOpen ? (
@@ -899,7 +899,7 @@ export default function LivePhotoWidget({ onBackToHome }) {
         </div>
 
         {/* THANH CHỤP & TỰ UP KIỂU LOCKET */}
-        <div className="mt-4 flex items-center justify-center gap-5">
+        <div className="shrink-0 mt-2 flex items-center justify-center gap-4">
           {/* Chọn ảnh có sẵn -> Tự up luôn */}
           <input
             ref={fileInputRef}
@@ -935,7 +935,7 @@ export default function LivePhotoWidget({ onBackToHome }) {
               if (isCameraOpen) handleSnapAndUpload();
               else setIsCameraOpen(true);
             }}
-            className={`w-16 h-16 rounded-full p-1 border-4 shadow-xl transition active:scale-90 cursor-pointer flex items-center justify-center ${
+            className={`w-13 h-13 sm:w-15 sm:h-15 rounded-full p-1 border-4 shadow-xl transition active:scale-90 cursor-pointer flex items-center justify-center ${
               isCameraOpen
                 ? 'border-rose-500 bg-white'
                 : 'border-amber-400 bg-gradient-to-tr from-rose-500 to-pink-500'
@@ -943,9 +943,9 @@ export default function LivePhotoWidget({ onBackToHome }) {
             title={isCameraOpen ? 'Chụp & Tự Up ngay' : 'Mở Camera chụp ảnh'}
           >
             {isCameraOpen ? (
-              <span className="w-11 h-11 rounded-full bg-gradient-to-tr from-rose-500 to-pink-500 shadow-inner" />
+              <span className="w-9 h-9 sm:w-10 sm:h-10 rounded-full bg-gradient-to-tr from-rose-500 to-pink-500 shadow-inner" />
             ) : (
-              <Camera className="w-7 h-7 text-white" />
+              <Camera className="w-6 h-6 text-white" />
             )}
           </button>
 
@@ -973,13 +973,13 @@ export default function LivePhotoWidget({ onBackToHome }) {
 
         {/* Dải Thumbnail chuyển nhanh ảnh gần đây */}
         {!isCameraOpen && allPhotos.length > 1 && (
-          <div className="mt-3 flex items-center justify-center gap-1.5 overflow-x-auto no-scrollbar py-0.5">
+          <div className="shrink-0 mt-1.5 flex items-center justify-center gap-1.5 overflow-x-auto no-scrollbar py-0.5">
             {allPhotos.slice(0, 7).map((p, i) => (
               <button
                 key={p.id || i}
                 type="button"
                 onClick={() => setCurrentIndex(i)}
-                className={`w-10 h-10 rounded-xl overflow-hidden shrink-0 border-2 transition cursor-pointer ${
+                className={`w-8 h-8 sm:w-9 sm:h-9 rounded-xl overflow-hidden shrink-0 border-2 transition cursor-pointer ${
                   i === safeIndex
                     ? 'border-rose-500 scale-105 shadow-md'
                     : 'border-white opacity-60 hover:opacity-100'
@@ -993,7 +993,7 @@ export default function LivePhotoWidget({ onBackToHome }) {
 
         {/* Thanh Thả Cảm Xúc & Nhắn Tin Gọn */}
         {!isCameraOpen && activePhoto && (
-          <div className="mt-3 space-y-2">
+          <div className="shrink-0 mt-1.5 space-y-1.5 pr-11 sm:pr-0">
             <div className="py-1.5 px-2.5 rounded-full bg-white/95 border border-rose-100 shadow-2xs flex items-center justify-around">
               {reactionEmojis.map(({ emoji, label }) => {
                 const isSelectedByMe = currentPhotoReactions[myRole] === emoji;

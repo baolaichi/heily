@@ -5,6 +5,7 @@ import {
 } from 'lucide-react';
 import { useCouple } from '../context/CoupleContext';
 import MusicPickerModal from './MusicPickerModal';
+import { playTetSynthTrack, stopTetSynthTrack, setTetSynthMuted } from '../utils/tetMelodySynth';
 
 export default function MusicPlayer({ autoTriggerPlay = false }) {
   const { 
@@ -46,35 +47,64 @@ export default function MusicPlayer({ autoTriggerPlay = false }) {
 
     setIsPlaying(true);
     setIsExpanded(true);
-
-    if (audioRef.current) {
-      audioRef.current.src = directPlayTrack.url;
-      audioRef.current.play().catch(() => {});
-    }
   }, [directPlayTrack]);
 
-  // Khởi tạo và thay đổi bài hát
+  // Phát hoặc tạm dừng bài hát (hỗ trợ cả file Audio URL lẫn nhạc Tết synth://tet/...)
   useEffect(() => {
     if (!currentTrack.url) return;
+    const isSynth = currentTrack.url.startsWith('synth://');
 
+    if (isSynth) {
+      if (audioRef.current) {
+        audioRef.current.pause();
+      }
+      if (isPlaying) {
+        playTetSynthTrack(currentTrack.url, {
+          muted: isMuted,
+          onEnded: () => {
+            setCurrentTrackIndex((prev) => (activePlaylist.length ? (prev + 1) % activePlaylist.length : 0));
+          },
+        });
+      } else {
+        stopTetSynthTrack();
+      }
+      return () => {
+        stopTetSynthTrack();
+      };
+    }
+
+    stopTetSynthTrack();
     if (!audioRef.current) {
       audioRef.current = new Audio(currentTrack.url);
       audioRef.current.loop = false;
       audioRef.current.onended = () => {
-        handleNext();
+        setCurrentTrackIndex((prev) => (activePlaylist.length ? (prev + 1) % activePlaylist.length : 0));
       };
       audioRef.current.onerror = () => {
-        console.warn("Audio loading error, switching to next track");
+        console.warn('Audio loading error, switching to next track');
       };
-    } else {
+    } else if (audioRef.current.src !== new URL(currentTrack.url, window.location.origin).href) {
       audioRef.current.src = currentTrack.url;
-      if (isPlaying) {
-        audioRef.current.play().catch(() => {
-          setIsPlaying(false);
-        });
-      }
     }
-  }, [currentTrackIndex, currentTrack.url]);
+
+    audioRef.current.muted = isMuted;
+    if (isPlaying) {
+      audioRef.current.play().catch(() => {
+        setIsPlaying(false);
+      });
+    } else {
+      audioRef.current.pause();
+    }
+  }, [currentTrackIndex, currentTrack.url, isPlaying]);
+
+  useEffect(() => {
+    return () => {
+      stopTetSynthTrack();
+      if (audioRef.current) {
+        audioRef.current.pause();
+      }
+    };
+  }, []);
 
   const handleSelectFromFBLibrary = (song) => {
     const existingIndex = activePlaylist.findIndex((s) => s.url === song.url);
@@ -85,34 +115,19 @@ export default function MusicPlayer({ autoTriggerPlay = false }) {
       setActivePlaylist(newPlaylist);
       setCurrentTrackIndex(newPlaylist.length - 1);
     }
-
     setIsPlaying(true);
-    if (audioRef.current) {
-      audioRef.current.src = song.url;
-      audioRef.current.play().catch(() => {});
-    }
   };
 
   // Nhận trigger phát nhạc khi thắng game
   useEffect(() => {
     if (autoTriggerPlay && !isPlaying) {
-      togglePlay();
+      setIsPlaying(true);
     }
   }, [autoTriggerPlay]);
 
   const togglePlay = () => {
-    if (!audioRef.current) return;
-    if (isPlaying) {
-      audioRef.current.pause();
-      setIsPlaying(false);
-    } else {
-      audioRef.current.play().then(() => {
-        setIsPlaying(true);
-      }).catch((err) => {
-        console.log("Audio play blocked until gesture: ", err);
-        setIsPlaying(false);
-      });
-    }
+    if (!currentTrack.url) return;
+    setIsPlaying((prev) => !prev);
   };
 
   const handleNext = () => {
@@ -126,9 +141,12 @@ export default function MusicPlayer({ autoTriggerPlay = false }) {
   };
 
   const toggleMute = () => {
-    if (!audioRef.current) return;
-    audioRef.current.muted = !isMuted;
-    setIsMuted(!isMuted);
+    const nextMuted = !isMuted;
+    if (audioRef.current) {
+      audioRef.current.muted = nextMuted;
+    }
+    setTetSynthMuted(nextMuted);
+    setIsMuted(nextMuted);
   };
 
   // Xử lý upload file mp3 từ máy

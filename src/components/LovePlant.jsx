@@ -3,15 +3,25 @@ import { createPortal } from 'react-dom';
 import confetti from 'canvas-confetti';
 import {
   Droplets, Sun, Sparkles, RotateCcw, Heart, Music,
-  ShoppingBag, Brain, Trophy, Flame,
+  ShoppingBag, Trophy, Flame,
   Clock, CheckCircle2, RefreshCw, Play, Lock,
-  ShoppingCart, Package, Gift, Zap, Lightbulb, KeyRound, X, Trash2
+  ShoppingCart, Package, Gift, Zap, Lightbulb, KeyRound, X, Trash2,
+  Bell, Bookmark, Download, Send, Gamepad2, ArrowLeft
 } from 'lucide-react';
 import { useCouple } from '../context/CoupleContext';
-import { syncPushGameState, syncPullGameState, subscribeToGame } from '../utils/cloudSync';
-import { playNotificationChime } from '../utils/notificationService';
-import { QUIZ_BANK, generateQuizDeck } from '../data/quizBank';
+import { syncPushGameState, syncPullGameState, subscribeToGame, syncSendMessage } from '../utils/cloudSync';
+import { playNotificationChime, sendLocalNotification } from '../utils/notificationService';
+import { QUIZ_BY_ID, QUIZ_EXAM_COUNT, QUIZ_TOPICS, generateQuizDeck } from '../data/quizBank';
+import { createRealFireworksController, playRealFireworkSound } from '../utils/realFireworks';
 import PeachTree3DScene from './PeachTree3DScene';
+import OAnQuan3DScene from './OAnQuan3DScene';
+import {
+  createDefaultOAnQuanState,
+  createInitialOAnQuanBoard,
+  computePlayerTotalPoints,
+  simulateOAnQuanMove,
+  getPlayerHomeIndices,
+} from '../utils/oanquanGame';
 
 // Phiên bản mùa mới: tự động reset dữ liệu cũ (lạm phát Xu) về 0 EXP, 0 Xu để chơi lại công bằng
 const GARDEN_SEASON_VERSION = 2;
@@ -26,14 +36,141 @@ const PEST_PENALTY_EXP = 8;
 const DEW_PENALTY_EXP = 6;
 
 const POT_STYLES = [
-  { id: 'clay', name: 'Đất Nung Mộc', price: 0, primary: '#c2410c', secondary: '#7c2d12', rim: '#fdba74', badge: '🪴' },
-  { id: 'red', name: 'Gốm Đỏ Tết', price: 60, primary: '#dc2626', secondary: '#991b1b', rim: '#facc15', badge: '🧧' },
-  { id: 'jade', name: 'Ngọc Bích Xuân', price: 100, primary: '#10b981', secondary: '#047857', rim: '#a7f3d0', badge: '🎍' },
-  { id: 'porcelain', name: 'Sứ Hoa Đào', price: 140, primary: '#f43f5e', secondary: '#be123c', rim: '#fbcfe8', badge: '🌸' },
-  { id: 'gold', name: 'Hoàng Kim Quý', price: 200, primary: '#f59e0b', secondary: '#b45309', rim: '#fef08a', badge: '👑' },
-  { id: 'crystal', name: 'Pha Lê Hồng Ngọc', price: 260, primary: '#ec4899', secondary: '#9d174d', rim: '#f9a8d4', badge: '💎' },
-  { id: 'royal', name: 'Long Phụng Đế Vương', price: 340, primary: '#991b1b', secondary: '#450a0a', rim: '#fde047', badge: '🐉' },
+  { id: 'clay', name: 'Đất Nung Mộc', tier: 'Cơ bản', shape: 'classic', finish: 'matte', pattern: 'plain', seal: 'Phúc', price: 0, primary: '#c2410c', secondary: '#7c2d12', rim: '#fdba74', badge: '🪴' },
+  { id: 'red', name: 'Gốm Đỏ Trống Hội', tier: 'Tết', shape: 'drum', finish: 'glazed', pattern: 'carved', seal: 'Xuân', price: 60, primary: '#dc2626', secondary: '#991b1b', rim: '#facc15', badge: '🧧' },
+  { id: 'terracotta_carved', name: 'Sa Thạch Chạm Vân', tier: 'Nghệ nhân', shape: 'urn', finish: 'stone', pattern: 'carved', seal: 'An', price: 85, primary: '#b45309', secondary: '#78350f', rim: '#fde68a', badge: '🏺' },
+  { id: 'jade', name: 'Ngọc Bích Lục Giác', tier: 'Quý phái', shape: 'hex', finish: 'jade', pattern: 'marble', seal: 'Lộc', price: 110, primary: '#10b981', secondary: '#047857', rim: '#d1fae5', badge: '🎍' },
+  { id: 'bamboo_lacquer', name: 'Sơn Mài Khảm Trai', tier: 'Thủ công', shape: 'footed', finish: 'lacquer', pattern: 'lacquer', seal: 'Hỷ', price: 130, primary: '#3b0764', secondary: '#1e1b4b', rim: '#fbbf24', badge: '🐚' },
+  { id: 'porcelain', name: 'Sứ Hoa Đào Bát Tràng', tier: 'Gốm sứ', shape: 'vase', finish: 'porcelain', pattern: 'floral', seal: 'Đào', price: 150, primary: '#fb7185', secondary: '#be123c', rim: '#fdf2f8', badge: '🌸' },
+  { id: 'blue_porcelain', name: 'Sứ Thanh Hoa Men Lam', tier: 'Cổ điển', shape: 'hex', finish: 'porcelain', pattern: 'floral', seal: 'Thọ', price: 175, primary: '#eff6ff', secondary: '#1d4ed8', rim: '#60a5fa', badge: '🫐' },
+  { id: 'bronze', name: 'Đỉnh Đồng Tam Túc', tier: 'Cổ vật', shape: 'tripod', finish: 'bronze', pattern: 'carved', seal: 'Đỉnh', price: 200, primary: '#92400e', secondary: '#451a03', rim: '#f59e0b', badge: '⚜️' },
+  { id: 'gold', name: 'Hoàng Kim Phú Quý', tier: 'Thượng hạng', shape: 'urn', finish: 'gold', pattern: 'carved', seal: 'Phú', price: 230, primary: '#f59e0b', secondary: '#b45309', rim: '#fef08a', badge: '👑' },
+  { id: 'crystal', name: 'Pha Lê Hồng Ngọc', tier: 'Pha lê 3D', shape: 'faceted', finish: 'crystal', pattern: 'gem', seal: 'Yêu', price: 265, primary: '#ec4899', secondary: '#9d174d', rim: '#fbcfe8', badge: '💎' },
+  { id: 'obsidian_gold', name: 'Hắc Thạch Dát Vàng', tier: 'Sang trọng', shape: 'hex', finish: 'obsidian', pattern: 'lacquer', seal: 'Quý', price: 295, primary: '#1e293b', secondary: '#090d16', rim: '#facc15', badge: '🖤' },
+  { id: 'sapphire_crystal', name: 'Pha Lê Lam Ngọc', tier: 'Pha lê 3D', shape: 'faceted', finish: 'crystal', pattern: 'gem', seal: 'Ngọc', price: 320, primary: '#0284c7', secondary: '#0c4a6e', rim: '#bae6fd', badge: '💠' },
+  { id: 'lotus_marble', name: 'Cẩm Thạch Đài Sen', tier: 'Đài sen', shape: 'lotus', finish: 'marble', pattern: 'marble', seal: 'Sen', price: 350, primary: '#fdf2f8', secondary: '#db2777', rim: '#f9a8d4', badge: '🪷' },
+  { id: 'royal', name: 'Long Phụng Đế Vương', tier: 'Hoàng gia', shape: 'imperial', finish: 'imperial', pattern: 'carved', seal: 'Vương', price: 390, primary: '#991b1b', secondary: '#450a0a', rim: '#fde047', badge: '🐉' },
+  { id: 'celestial_jade', name: 'Phỉ Thúy Đài Sen Vàng', tier: 'Tuyệt phẩm', shape: 'lotus', finish: 'jade', pattern: 'marble', seal: 'Tiên', price: 440, primary: '#059669', secondary: '#064e3b', rim: '#fde047', badge: '🌿' },
+  { id: 'aurora_diamond', name: 'Kim Cương Thất Sắc', tier: 'Huyền thoại', shape: 'diamond', finish: 'diamond', pattern: 'gem', seal: 'Tình', price: 520, primary: '#c084fc', secondary: '#4338ca', rim: '#e0f2fe', badge: '✨' },
 ];
+
+function PotMiniPreview3D({ pot, size = 56 }) {
+  const gradId = `potg-${pot.id}`;
+  const rimId = `potr-${pot.id}`;
+  const shineId = `pots-${pot.id}`;
+  const isLotus = pot.shape === 'lotus';
+  const isTripod = pot.shape === 'tripod';
+  const isFaceted = pot.shape === 'faceted' || pot.shape === 'diamond';
+  const isHex = pot.shape === 'hex';
+  const hasHandles = pot.shape === 'urn' || pot.shape === 'tripod' || pot.shape === 'imperial';
+  const hasFeet = pot.shape === 'footed' || pot.shape === 'imperial' || pot.shape === 'hex';
+
+  return (
+    <svg
+      width={size}
+      height={size}
+      viewBox="0 0 64 64"
+      className="mx-auto drop-shadow-[0_6px_10px_rgba(15,23,42,0.16)]"
+      aria-hidden="true"
+    >
+      <defs>
+        <linearGradient id={gradId} x1="15%" y1="10%" x2="88%" y2="95%">
+          <stop offset="0%" stopColor={pot.rim} stopOpacity="0.95" />
+          <stop offset="32%" stopColor={pot.primary} />
+          <stop offset="100%" stopColor={pot.secondary} />
+        </linearGradient>
+        <linearGradient id={rimId} x1="0%" y1="0%" x2="100%" y2="0%">
+          <stop offset="0%" stopColor={pot.secondary} />
+          <stop offset="45%" stopColor={pot.rim} />
+          <stop offset="100%" stopColor={pot.secondary} />
+        </linearGradient>
+        <linearGradient id={shineId} x1="0%" y1="0%" x2="100%" y2="100%">
+          <stop offset="0%" stopColor="#ffffff" stopOpacity="0.55" />
+          <stop offset="60%" stopColor="#ffffff" stopOpacity="0.05" />
+          <stop offset="100%" stopColor="#ffffff" stopOpacity="0" />
+        </linearGradient>
+      </defs>
+
+      {/* Bóng đổ mặt đôn */}
+      <ellipse cx="32" cy="57" rx="18" ry="3.5" fill="rgba(15,23,42,0.18)" />
+
+      {/* Tai quai 2 bên (Đỉnh / Lư / Đế Vương) */}
+      {hasHandles && (
+        <g fill="none" stroke={pot.rim} strokeWidth="2.8" strokeLinecap="round">
+          <path d={isTripod ? 'M16 20 C10 12, 16 10, 19 18' : 'M15 24 C8 25, 8 36, 16 37'} />
+          <path d={isTripod ? 'M48 20 C54 12, 48 10, 45 18' : 'M49 24 C56 25, 56 36, 48 37'} />
+        </g>
+      )}
+
+      {/* Chân đế 3D */}
+      {isTripod && (
+        <g fill={pot.secondary} stroke={pot.rim} strokeWidth="0.9">
+          <path d="M19 44 L16 55 L21 55 L23 45 Z" />
+          <path d="M30 45 L30 56 L34 56 L34 45 Z" />
+          <path d="M45 44 L48 55 L43 55 L41 45 Z" />
+        </g>
+      )}
+      {hasFeet && (
+        <g fill={pot.secondary} stroke={pot.rim} strokeWidth="0.9">
+          <rect x="17" y="48" width="5" height="6" rx="2" />
+          <rect x="42" y="48" width="5" height="6" rx="2" />
+        </g>
+      )}
+      {!isTripod && !hasFeet && (
+        <path d="M21 49 L43 49 L41 55 L23 55 Z" fill={pot.secondary} stroke={pot.rim} strokeWidth="0.8" />
+      )}
+
+      {/* Thân chậu theo dáng */}
+      {isLotus ? (
+        <g>
+          <path d="M12 24 C10 38, 17 50, 32 51 C47 50, 54 38, 52 24 Z" fill={`url(#${gradId})`} stroke={pot.rim} strokeWidth="1" />
+          <path d="M12 24 Q19 42 25 49 Q18 33 17 22 Z" fill={pot.primary} stroke={pot.rim} strokeWidth="0.9" />
+          <path d="M52 24 Q45 42 39 49 Q46 33 47 22 Z" fill={pot.primary} stroke={pot.rim} strokeWidth="0.9" />
+          <path d="M23 22 Q32 45 32 51 Q32 45 41 22 Q32 28 23 22 Z" fill={`url(#${gradId})`} stroke={pot.rim} strokeWidth="1" />
+        </g>
+      ) : isFaceted ? (
+        <g>
+          <polygon points="14,20 50,20 44,49 20,49" fill={`url(#${gradId})`} stroke={pot.rim} strokeWidth="1.1" />
+          <polygon points="14,20 26,20 28,49 20,49" fill={`url(#${shineId})`} />
+          <polygon points="26,20 38,20 36,49 28,49" fill="rgba(255,255,255,0.16)" stroke={pot.rim} strokeWidth="0.6" />
+          <line x1="14" y1="33" x2="50" y2="33" stroke={pot.rim} strokeWidth="0.7" strokeOpacity="0.6" />
+        </g>
+      ) : isHex ? (
+        <g>
+          <polygon points="13,20 51,20 44,50 20,50" fill={`url(#${gradId})`} stroke={pot.rim} strokeWidth="1.1" />
+          <line x1="25" y1="20" x2="27" y2="50" stroke={pot.rim} strokeWidth="1" strokeOpacity="0.8" />
+          <line x1="39" y1="20" x2="37" y2="50" stroke={pot.rim} strokeWidth="1" strokeOpacity="0.8" />
+          <path d="M16 22 L24 22 L26 48 L20 48 Z" fill={`url(#${shineId})`} />
+        </g>
+      ) : (
+        <g>
+          <path
+            d={
+              pot.shape === 'drum' || pot.shape === 'vase'
+                ? 'M16 20 C11 28, 11 40, 20 50 L44 50 C53 40, 53 28, 48 20 Z'
+                : 'M14 20 C14 34, 17 44, 21 50 L43 50 C47 44, 50 34, 50 20 Z'
+            }
+            fill={`url(#${gradId})`}
+            stroke={pot.rim}
+            strokeWidth="0.9"
+          />
+          <path d="M17 22 C15 32, 17 42, 22 48 L27 48 C23 41, 22 31, 23 22 Z" fill={`url(#${shineId})`} />
+        </g>
+      )}
+
+      {/* Miệng chậu 3D */}
+      <ellipse cx="32" cy="19.5" rx="19.5" ry="4.5" fill={pot.secondary} stroke={pot.rim} strokeWidth="1.4" />
+      <ellipse cx="32" cy="19.5" rx="16.5" ry="2.8" fill="#3b2314" />
+      <path d="M12.5 19.5 A19.5 4.5 0 0 0 51.5 19.5" fill="none" stroke={`url(#${rimId})`} strokeWidth="2.4" />
+
+      {/* Huy hiệu nổi giữa thân */}
+      <circle cx="32" cy="35" r="6" fill={pot.rim} stroke={pot.secondary} strokeWidth="1" />
+      <text x="32" y="37.2" textAnchor="middle" fontSize="6.2" fontWeight="800" fill={pot.secondary}>
+        {pot.seal?.slice(0, 1) || '★'}
+      </text>
+    </svg>
+  );
+}
 
 const DECOR_ITEMS = [
   { id: 'lantern', name: 'Đèn Lồng Đỏ', price: 35, maxPlace: 4, expBonusPct: 2, icon: '🏮' },
@@ -115,6 +252,48 @@ function applyDecorExpBonus(baseExp, placedDecor = {}) {
   return Math.max(baseExp, Math.round(baseExp * (1 + pct / 100)));
 }
 
+const STREAK_MILESTONES = [
+  { days: 3, coins: 15, exp: 15 },
+  { days: 7, coins: 35, exp: 35 },
+  { days: 14, coins: 70, exp: 60 },
+  { days: 27, coins: 150, exp: 120 },
+];
+
+function getPreviousDateStr(dateStr) {
+  const d = new Date(`${dateStr}T00:00:00`);
+  d.setDate(d.getDate() - 1);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
+
+function advanceCareStreak(prevStreak = {}, todayStr) {
+  const lastDate = prevStreak?.lastDate || '';
+  const claimed = Array.isArray(prevStreak?.claimedMilestones) ? [...prevStreak.claimedMilestones] : [];
+  if (lastDate === todayStr) {
+    return { nextStreak: { count: Math.max(1, prevStreak?.count || 1), lastDate, claimedMilestones: claimed }, milestoneHit: null };
+  }
+  const yesterdayStr = getPreviousDateStr(todayStr);
+  const nextCount = lastDate === yesterdayStr ? (prevStreak?.count || 0) + 1 : 1;
+  let milestoneHit = null;
+  for (const m of STREAK_MILESTONES) {
+    if (nextCount >= m.days && !claimed.includes(m.days)) {
+      claimed.push(m.days);
+      milestoneHit = m;
+      break;
+    }
+  }
+  return {
+    nextStreak: { count: nextCount, lastDate: todayStr, claimedMilestones: claimed },
+    milestoneHit,
+  };
+}
+
+function appendGardenLog(prevLogs = [], actor, text) {
+  const now = new Date();
+  const hhmm = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
+  const entry = { id: `log_${Date.now()}`, actor, text, time: hhmm };
+  return [entry, ...(Array.isArray(prevLogs) ? prevLogs : [])].slice(0, 6);
+}
+
 // 10 cấp độ phát triển cân bằng ~40 ngày: từ Giáng Sinh đến 27 Tết (03/02/2027) mới bung nở hoa rực rỡ
 const STAGE_THRESHOLDS = [
   { level: 1, minExp: 0, nextExp: 250, title: 'Hạt Giống Đào Tết 🌱', desc: 'Hạt giống đào đang ủ mình trong đất ấm chờ nảy mầm' },
@@ -130,25 +309,37 @@ const STAGE_THRESHOLDS = [
 ];
 
 const MEMORY_STAGES = [
-  { stage: 1, pairs: 3, cols: 3, seconds: 25, label: 'Màn 1 (3 cặp • 25s)' },
-  { stage: 2, pairs: 4, cols: 4, seconds: 35, label: 'Màn 2 (4 cặp • 35s)' },
-  { stage: 3, pairs: 6, cols: 4, seconds: 50, label: 'Màn 3 (6 cặp • 50s)' },
-  { stage: 4, pairs: 8, cols: 4, seconds: 70, label: 'Màn 4 (8 cặp • 70s)' },
-  { stage: 5, pairs: 10, cols: 5, seconds: 95, label: 'Màn 5 Trùm Cuối (10 cặp • 95s)' },
+  { stage: 1, pairs: 4, cols: 4, seconds: 24, peekMs: 2200, maxMistakes: 6, swapStreak: 0, hasClock: false, hasBomb: false, hardIcons: false, label: 'Màn 1 • Khởi Động' },
+  { stage: 2, pairs: 6, cols: 4, seconds: 34, peekMs: 2400, maxMistakes: 7, swapStreak: 0, hasClock: false, hasBomb: false, hardIcons: false, label: 'Màn 2 • Nhịp Xuân' },
+  { stage: 3, pairs: 8, cols: 4, seconds: 42, peekMs: 2400, maxMistakes: 8, swapStreak: 0, hasClock: true, hasBomb: false, hardIcons: false, label: 'Màn 3 • Đồng Hồ' },
+  { stage: 4, pairs: 10, cols: 5, seconds: 54, peekMs: 2500, maxMistakes: 9, swapStreak: 3, hasClock: true, hasBomb: true, hardIcons: false, label: 'Màn 4 • Pháo Bẫy' },
+  { stage: 5, pairs: 10, cols: 5, seconds: 46, peekMs: 2100, maxMistakes: 8, swapStreak: 2, hasClock: true, hasBomb: true, hardIcons: true, label: 'Màn 5 • Cao Thủ' },
+  { stage: 6, pairs: 12, cols: 6, seconds: 58, peekMs: 2400, maxMistakes: 9, swapStreak: 2, hasClock: true, hasBomb: true, hardIcons: true, label: 'Màn 6 • Trùm Cuối' },
 ];
 
-const MEMORY_ICON_POOL = ['🌸', '🧧', '🏮', '🎆', '🍊', '💖', '🧨', '🎋', '👑', '🎀'];
+const MEMORY_ICON_EASY = ['🌸', '🧧', '🏮', '🎆', '🍊', '💖', '🧨', '🎋', '👑', '🎀', '🍀', '🦋'];
+// Bộ icon đánh lừa thị giác cho màn cao & chế độ Siêu Khó
+const MEMORY_ICON_HARD = ['🌸', '🌺', '💖', '💘', '🧧', '🏮', '🍀', '🌿', '💎', '💠', '👑', '🪙'];
 
-const LIXI_CALLIGRAPHY = ['Phúc', 'Lộc', 'Thọ', 'An', 'Tài', 'Hỷ', 'Xuân', 'Yêu'];
+const LIXI_CALLIGRAPHY = ['Phúc', 'Lộc', 'Thọ', 'An', 'Tài', 'Hỷ', 'Xuân', 'Yêu', 'Vinh', 'Hoa', 'Phú', 'Quý'];
 const LIXI_POOL = [
-  { text: '+15 Xu Đào 🪙', coins: 15, exp: 4 },
-  { text: '+10 Xu & +1 Lượt Tưới 💧', coins: 10, exp: 3, addLimit: { water: 1 } },
-  { text: '+8 Xu Đào 🪙', coins: 8, exp: 3 },
-  { text: '+25 Xu Lộc Lớn! 🧧', coins: 25, exp: 6 },
-  { text: '+8 Xu & +1 Bón Phân ✨', coins: 8, exp: 3, addLimit: { nutrient: 1 } },
-  { text: '1 Nụ Hôn Má Ngọt Ngào 💋', coins: 5, exp: 5 },
-  { text: '+12 Xu Đào 🌸', coins: 12, exp: 4 },
-  { text: '+10 Xu & +1 Tắm Nắng ☀️', coins: 10, exp: 3, addLimit: { sun: 1 } },
+  { kind: 'jackpot', text: '👑 Hoàng Kim +30đ', pts: 30, coins: 15, exp: 5 },
+  { kind: 'wealth', text: '🧧 Thần Tài +16đ', pts: 16, coins: 10, exp: 4 },
+  { kind: 'wealth', text: '🧧 Đại Cát +16đ', pts: 16, coins: 10, exp: 4 },
+  { kind: 'peach', text: '🌸 +10đ & +1 Tưới 💧', pts: 10, coins: 6, exp: 3, addLimit: { water: 1 } },
+  { kind: 'peach', text: '🌸 +10đ & +1 Nắng ☀️', pts: 10, coins: 6, exp: 3, addLimit: { sun: 1 } },
+  { kind: 'peach', text: '🌸 +10đ & +1 Phân ✨', pts: 10, coins: 6, exp: 3, addLimit: { nutrient: 1 } },
+  { kind: 'steal', text: '🥷 Cướp 8đ Đối Thủ!', pts: 6, stealPts: 8, coins: 6, exp: 4 },
+  { kind: 'double', text: '⚡ Rút Thêm 1 Bao! +8đ', pts: 8, extraTurn: true, coins: 6, exp: 4 },
+  { kind: 'shield', text: '🛡️ Khiên Chống Bom +5đ', pts: 5, grantShield: true, coins: 5, exp: 3 },
+  { kind: 'shuffle', text: '🌀 Tráo Hết Bao! +6đ', pts: 6, shuffleRest: true, coins: 5, exp: 3 },
+  { kind: 'bomb', text: '🧨 Pháo Xịt! -12đ', pts: -12, isBomb: true, coins: 0, exp: 1 },
+  { kind: 'bomb', text: '🧨 Pháo Nổ! -12đ', pts: -12, isBomb: true, coins: 0, exp: 1 },
+];
+const LIXI_DARES = [
+  '💋 Hình phạt ngọt: Gửi tin nhắn khen đối phương 3 điểm đáng yêu nhất!',
+  '🎤 Hình phạt vui: Hát tặng người kia 1 câu nhạc Tết hoặc gửi voice!',
+  '😘 Hình phạt hẹn hò: Bao người thắng 1 ly trà sữa / ôm thật chặt lần tới gặp!',
 ];
 
 const QUIZ_TOTAL_SECONDS = 45 * 60; // 45 phút tổng cho cả đề 30 câu (thoải mái tính toán câu khó)
@@ -175,22 +366,38 @@ const CODE_MODES = {
 };
 
 const WHACK_SECONDS = 25;
+const WHACK_HARD_SECONDS = 30;
+const WHACK_HARD_LIVES = 4;
 
 const WHACK_ENTITIES = [
-  { type: 'pest', name: 'Sâu Xanh', pts: 2, badge: '+2', weight: 36, minMs: 1120, maxMs: 1480 },
-  { type: 'beetle', name: 'Bọ May Mắn', pts: 3, badge: '+3', weight: 24, minMs: 1020, maxMs: 1360 },
-  { type: 'lixi', name: 'Túi Lộc', pts: 4, badge: '+4', weight: 15, minMs: 920, maxMs: 1220 },
-  { type: 'king', name: 'Sâu Chúa Vàng', pts: 6, badge: '+6', weight: 8, minMs: 780, maxMs: 1040 },
-  { type: 'clock', name: '+2 Giây', pts: 2, bonusTime: 2, badge: '+2s', weight: 7, minMs: 820, maxMs: 1060 },
-  { type: 'bomb', name: 'Pháo Bẫy', pts: -4, badge: '-4', weight: 10, minMs: 1050, maxMs: 1350 },
+  { type: 'pest', name: 'Sâu Xanh', pts: 2, hp: 1, badge: '+2', weight: 30, minMs: 1080, maxMs: 1420 },
+  { type: 'beetle', name: 'Bọ May Mắn', pts: 3, hp: 1, badge: '+3', weight: 21, minMs: 960, maxMs: 1280 },
+  { type: 'armored', name: 'Sâu Giáp 2 Hit', pts: 8, hp: 2, badge: '🛡️x2', weight: 10, minMs: 1350, maxMs: 1680 },
+  { type: 'lixi', name: 'Túi Lộc', pts: 4, hp: 1, badge: '+4', weight: 11, minMs: 880, maxMs: 1160 },
+  { type: 'king', name: 'Sâu Chúa Vàng', pts: 7, hp: 1, badge: '+7', weight: 7, minMs: 740, maxMs: 980 },
+  { type: 'clock', name: '+2 Giây', pts: 2, hp: 1, bonusTime: 2, badge: '+2s', weight: 6, minMs: 800, maxMs: 1040 },
+  { type: 'lightning', name: 'Búa Sét x2', pts: 3, hp: 1, furyMs: 5000, badge: '⚡x2', weight: 5, minMs: 780, maxMs: 1020 },
+  { type: 'bee', name: 'Ong Mật (Né!)', pts: -5, hp: 1, isHazard: true, badge: '🐝NÉ', weight: 5, minMs: 980, maxMs: 1260 },
+  { type: 'bomb', name: 'Pháo Bẫy', pts: -6, hp: 1, isHazard: true, badge: '💣-6', weight: 5, minMs: 980, maxMs: 1260 },
 ];
 
-function pickWhackEntity() {
-  const totalWeight = WHACK_ENTITIES.reduce((s, e) => s + e.weight, 0);
+function pickWhackEntity(mode = 'normal') {
+  const isHard = mode === 'hard';
+  const weights = WHACK_ENTITIES.map((e) => {
+    if (!isHard) return e.weight;
+    if (e.type === 'armored') return 16;
+    if (e.type === 'bee') return 11;
+    if (e.type === 'bomb') return 11;
+    if (e.type === 'king') return 10;
+    if (e.type === 'lightning') return 7;
+    if (e.type === 'pest') return 20;
+    return e.weight;
+  });
+  const totalWeight = weights.reduce((s, w) => s + w, 0);
   let r = Math.random() * totalWeight;
-  for (const entity of WHACK_ENTITIES) {
-    r -= entity.weight;
-    if (r <= 0) return entity;
+  for (let i = 0; i < WHACK_ENTITIES.length; i++) {
+    r -= weights[i];
+    if (r <= 0) return WHACK_ENTITIES[i];
   }
   return WHACK_ENTITIES[0];
 }
@@ -237,19 +444,33 @@ function computeDecayedStats(stats, lastCareAt, nowMs = Date.now()) {
   };
 }
 
-function createMemoryStageDeck(stageNum) {
+function createMemoryStageDeck(stageNum, mode = 'normal') {
   const cfg = MEMORY_STAGES.find((s) => s.stage === stageNum) || MEMORY_STAGES[0];
-  const chosenSymbols = MEMORY_ICON_POOL.slice(0, cfg.pairs);
+  const isHardMode = mode === 'hard';
+  const pool = isHardMode || cfg.hardIcons ? MEMORY_ICON_HARD : MEMORY_ICON_EASY;
+
+  const specialCount = (cfg.hasClock ? 1 : 0) + (cfg.hasBomb ? 1 : 0);
+  const normalPairsNeeded = Math.max(1, cfg.pairs - specialCount);
+  const chosenSymbols = pool.slice(0, normalPairsNeeded);
+  if (cfg.hasClock) chosenSymbols.push('⏱️');
+  if (cfg.hasBomb) chosenSymbols.push('💣');
+
   const cards = [...chosenSymbols, ...chosenSymbols].map((symbol, idx) => ({
     id: idx,
     symbol,
+    kind: symbol === '💣' ? 'bomb' : symbol === '⏱️' ? 'clock' : 'normal',
     matched: false,
   }));
   for (let i = cards.length - 1; i > 0; i--) {
     const j = Math.floor(Math.random() * (i + 1));
     [cards[i], cards[j]] = [cards[j], cards[i]];
   }
-  return { cfg, cards };
+  const stageSeconds = isHardMode ? cfg.seconds : Math.round(cfg.seconds * 1.28);
+  const maxMistakes = isHardMode ? cfg.maxMistakes : cfg.maxMistakes + 3;
+  const peekMs = isHardMode ? Math.max(1700, cfg.peekMs - 400) : cfg.peekMs + 400;
+  const swapThreshold = isHardMode ? (cfg.stage >= 3 ? Math.min(2, cfg.swapStreak || 2) : 3) : cfg.swapStreak;
+
+  return { cfg, cards, stageSeconds, maxMistakes, peekMs, swapThreshold };
 }
 
 function createShuffledLixiBoard() {
@@ -355,7 +576,60 @@ function playWhackHitSound(kind = 'hit', combo = 1) {
   } catch {}
 }
 
-function WhackSpriteSvg({ type }) {
+function WhackSpriteSvg({ type, hp = 1 }) {
+  if (type === 'armored') {
+    const isCracked = hp <= 1;
+    return (
+      <svg viewBox="0 0 90 90" className="w-16 h-16 sm:w-20 sm:h-20 drop-shadow-md">
+        <path d="M23,82 C23,46 27,26 45,26 C63,26 67,46 67,82 Z" fill={isCracked ? '#f97316' : '#64748b'} stroke="#0f172a" strokeWidth="2.6" />
+        {/* Mũ giáp sắt */}
+        <path d="M25,44 C25,22 65,22 65,44 Z" fill={isCracked ? '#94a3b8' : '#475569'} stroke="#0f172a" strokeWidth="2.4" />
+        <rect x="41" y="18" width="8" height="10" rx="2" fill="#cbd5e1" stroke="#0f172a" strokeWidth="1.6" />
+        {isCracked ? (
+          <>
+            <path d="M36,27 L43,35 L38,42" fill="none" stroke="#fef08a" strokeWidth="2.4" strokeLinecap="round" />
+            <circle cx="37" cy="52" r="3.6" fill="#fef08a" />
+            <circle cx="53" cy="52" r="3.6" fill="#fef08a" />
+            <path d="M38,63 Q45,57 52,63" fill="none" stroke="#7f1d1d" strokeWidth="2.4" strokeLinecap="round" />
+          </>
+        ) : (
+          <>
+            <line x1="31" y1="49" x2="41" y2="52" stroke="#0f172a" strokeWidth="2.6" strokeLinecap="round" />
+            <line x1="59" y1="49" x2="49" y2="52" stroke="#0f172a" strokeWidth="2.6" strokeLinecap="round" />
+            <circle cx="37" cy="54" r="3" fill="#ef4444" />
+            <circle cx="53" cy="54" r="3" fill="#ef4444" />
+          </>
+        )}
+      </svg>
+    );
+  }
+
+  if (type === 'bee') {
+    return (
+      <svg viewBox="0 0 90 90" className="w-16 h-16 sm:w-20 sm:h-20 drop-shadow-md">
+        <ellipse cx="26" cy="40" rx="11" ry="7" transform="rotate(-25 26 40)" fill="#e0f2fe" stroke="#38bdf8" strokeWidth="1.8" opacity="0.9" />
+        <ellipse cx="64" cy="40" rx="11" ry="7" transform="rotate(25 64 40)" fill="#e0f2fe" stroke="#38bdf8" strokeWidth="1.8" opacity="0.9" />
+        <path d="M26,82 C26,48 30,28 45,28 C60,28 64,48 64,82 Z" fill="#facc15" stroke="#78350f" strokeWidth="2.5" />
+        <rect x="27" y="54" width="36" height="6" rx="3" fill="#1e293b" />
+        <rect x="26" y="67" width="38" height="6" rx="3" fill="#1e293b" />
+        <circle cx="38" cy="42" r="3.8" fill="#1e293b" />
+        <circle cx="52" cy="42" r="3.8" fill="#1e293b" />
+        <circle cx="37" cy="40.8" r="1.3" fill="#ffffff" />
+        <circle cx="51" cy="40.8" r="1.3" fill="#ffffff" />
+        <path d="M40,48 Q45,52 50,48" fill="none" stroke="#78350f" strokeWidth="2" strokeLinecap="round" />
+      </svg>
+    );
+  }
+
+  if (type === 'lightning') {
+    return (
+      <svg viewBox="0 0 90 90" className="w-16 h-16 sm:w-20 sm:h-20 drop-shadow-md">
+        <circle cx="45" cy="52" r="24" fill="#fef08a" stroke="#f59e0b" strokeWidth="3" />
+        <polygon points="48,26 31,54 44,54 39,77 59,47 46,47" fill="#eab308" stroke="#b45309" strokeWidth="2.2" strokeLinejoin="round" />
+      </svg>
+    );
+  }
+
   if (type === 'king') {
     return (
       <svg viewBox="0 0 90 90" className="w-16 h-16 sm:w-20 sm:h-20 drop-shadow-md">
@@ -507,37 +781,7 @@ function WoodenMalletSvg() {
 }
 
 function playGardenFireworkSound() {
-  try {
-    const AudioCtx = window.AudioContext || window.webkitAudioContext;
-    if (!AudioCtx) return;
-    const ctx = new AudioCtx();
-    const now = ctx.currentTime;
-
-    const osc = ctx.createOscillator();
-    const gain = ctx.createGain();
-    osc.type = 'sine';
-    osc.frequency.setValueAtTime(140, now);
-    osc.frequency.exponentialRampToValueAtTime(36, now + 0.35);
-    gain.gain.setValueAtTime(0.22, now);
-    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.38);
-    osc.connect(gain);
-    gain.connect(ctx.destination);
-    osc.start(now);
-    osc.stop(now + 0.4);
-
-    [1046.5, 1318.5, 1567.98].forEach((freq, i) => {
-      const bell = ctx.createOscillator();
-      const bGain = ctx.createGain();
-      bell.type = 'sine';
-      bell.frequency.setValueAtTime(freq, now + 0.08 + i * 0.06);
-      bGain.gain.setValueAtTime(0.07, now + 0.08 + i * 0.06);
-      bGain.gain.exponentialRampToValueAtTime(0.001, now + 0.55 + i * 0.06);
-      bell.connect(bGain);
-      bGain.connect(ctx.destination);
-      bell.start(now + 0.08 + i * 0.06);
-      bell.stop(now + 0.6 + i * 0.06);
-    });
-  } catch {}
+  playRealFireworkSound('burst', 0, false);
 }
 
 export default function LovePlant() {
@@ -573,11 +817,19 @@ export default function LovePlant() {
     dailyLixiRounds: {},
     dailyWhackRewards: {},
     dailyCodeRewards: {},
+    dailyOAnQuanRewards: {},
     whackBest: { boy: 0, girl: 0 },
+    whackHardBest: { boy: 0, girl: 0 },
+    oanquanGame: createDefaultOAnQuanState(),
     lixiGame: {
       status: 'idle',
+      roundId: '',
       envelopes: [],
       turn: 'boy',
+      scores: { boy: 0, girl: 0 },
+      shields: { boy: 0, girl: 0 },
+      winner: null,
+      dareText: '',
       lastReveal: '',
       roundRewarded: false,
     },
@@ -593,11 +845,21 @@ export default function LovePlant() {
     },
     memoryGame: {
       status: 'idle',
+      mode: 'normal', // 'normal' | 'hard'
       stage: 1,
       cards: [],
       flipped: [],
       moves: 0,
+      combo: 0,
+      maxCombo: 0,
+      mistakesLeft: 6,
+      maxMistakes: 6,
+      wrongStreak: 0,
+      peekUntil: 0,
       endsAt: 0,
+      swappedPair: [],
+      swappedNoticeAt: 0,
+      specialNotice: '',
       lastActor: '',
       rewardGranted: false,
     },
@@ -613,6 +875,11 @@ export default function LovePlant() {
       roundEndsAt: 0,
       rewardGranted: false,
     },
+    careStreak: { count: 0, lastDate: '', claimedMilestones: [] },
+    careLogs: [],
+    dailyQuests: {},
+    treeWishes: [],
+    decorPresets: [],
     lastLog: '',
   };
 
@@ -634,18 +901,42 @@ export default function LovePlant() {
   const penaltyLockRef = useRef(false);
 
   const [marketPanel, setMarketPanel] = useState(null); // null | 'shop' | 'cart' | 'bag'
+  const [gameModalOpen, setGameModalOpen] = useState(false); // Mở Box / Trang Mini-Game riêng
+  const [earnTab, setEarnTab] = useState(null); // null = sảnh chọn game | 'oanquan' | 'memory' | 'quiz' | 'lixi' | 'whack' | 'coop'
   const [shopCategory, setShopCategory] = useState('pots'); // 'pots' | 'backdrops' | 'decor' | 'boost'
   const [cart, setCart] = useState({ pots: [], backdrops: [], items: {} });
 
-  // Khóa scroll nền trang khi mở Popup Siêu Thị / Giỏ Hàng / Kho
+  // Trạng thái Điều ước, Nhật ký, Nhiệm vụ ngày, Presets & Ảnh chụp cây 3D
+  const [showGardenExtras, setShowGardenExtras] = useState(false); // 'quests' | 'logs' | 'wishes' | false
+  const [wishInput, setWishInput] = useState('');
+  const [viewingWish, setViewingWish] = useState(null);
+  const [capturedTreeImg, setCapturedTreeImg] = useState(null);
+  const [isSendingToLocket, setIsSendingToLocket] = useState(false);
+  const [presetNameInput, setPresetNameInput] = useState('');
+  const [whackRecordModal, setWhackRecordModal] = useState(null);
+  const [whackChallengeSent, setWhackChallengeSent] = useState(false);
+
+  // Khóa scroll nền trang & hỗ trợ ESC đóng bất kỳ Box thao tác / Mini-Game nào
+  const hasAnyModalOpen = Boolean(
+    marketPanel || gameModalOpen || showGardenExtras || viewingWish || capturedTreeImg || whackRecordModal
+  );
   useEffect(() => {
-    if (!marketPanel) return;
+    if (!hasAnyModalOpen) return;
     const prevBodyOverflow = document.body.style.overflow;
     const prevHtmlOverflow = document.documentElement.style.overflow;
     document.body.style.overflow = 'hidden';
     document.documentElement.style.overflow = 'hidden';
     const onKey = (e) => {
-      if (e.key === 'Escape') setMarketPanel(null);
+      if (e.key !== 'Escape') return;
+      if (whackRecordModal) setWhackRecordModal(null);
+      else if (viewingWish) setViewingWish(null);
+      else if (capturedTreeImg) setCapturedTreeImg(null);
+      else if (marketPanel) setMarketPanel(null);
+      else if (showGardenExtras) setShowGardenExtras(false);
+      else if (gameModalOpen) {
+        if (earnTab !== null) setEarnTab(null);
+        else setGameModalOpen(false);
+      }
     };
     window.addEventListener('keydown', onKey);
     return () => {
@@ -653,23 +944,33 @@ export default function LovePlant() {
       document.documentElement.style.overflow = prevHtmlOverflow;
       window.removeEventListener('keydown', onKey);
     };
-  }, [marketPanel]);
+  }, [hasAnyModalOpen, whackRecordModal, viewingWish, capturedTreeImg, marketPanel, showGardenExtras, gameModalOpen, earnTab]);
 
   const [isFireworkBursting, setIsFireworkBursting] = useState(false);
   const gardenFwCanvasRef = useRef(null);
   const gardenFwTriggerRef = useRef(null);
   const prevLevelRef = useRef(null);
 
-  const [earnTab, setEarnTab] = useState('memory');
+  const [selectedExamNo, setSelectedExamNo] = useState('1'); // '1'..'100' | 'random'
+  const [selectedTopicId, setSelectedTopicId] = useState('all'); // 'all' | topicId
 
-  // Nâng cấp Game Đập Sâu Kiểu Đập Chuột Chũi Arcade 25s
+  // Nâng cấp Game Đập Sâu Đấu Trường Ganh Đua (Thường 25s / Siêu Khó 30s)
   const [whackState, setWhackState] = useState({
     active: false,
+    mode: 'normal', // 'normal' | 'hard'
     score: 0,
     combo: 0,
     maxCombo: 0,
     hits: 0,
+    misses: 0,
+    lives: WHACK_HARD_LIVES,
+    furyUntil: 0,
+    isFuryActive: false,
+    overtookRival: false,
+    showOvertakeBanner: false,
     timeLeft: WHACK_SECONDS,
+    endedNaturally: false,
+    endReason: '',
     cells: Array(9).fill(null),
     hitFeedback: Array(9).fill(null),
     malletHole: null,
@@ -678,6 +979,10 @@ export default function LovePlant() {
   const whackLastSpawnRef = useRef(0);
   const [codeDraft, setCodeDraft] = useState([null, null, null, null]);
   const [codeNotes, setCodeNotes] = useState({}); // { [symId]: 'out' | 'sure' }
+  const [oaqSelectedCell, setOaqSelectedCell] = useState(null);
+  const lastNotifiedOaqInviteRef = useRef('');
+  const [lixiPeekMode, setLixiPeekMode] = useState(false);
+  const [lixiLocalPeek, setLixiLocalPeek] = useState({ roundId: '', idx: null, isBomb: false });
 
   const todayStr = new Date(nowTick).toISOString().slice(0, 10);
   const boyName = coupleData.boy.nickname || coupleData.boy.name || 'Bug';
@@ -693,7 +998,7 @@ export default function LovePlant() {
     const hazardActive = Boolean(plantData.pestSince || plantData.dewSince);
     if (!memRunning && !quizRunning && !hazardActive) return;
 
-    const timer = setInterval(() => setNowTick(Date.now()), memRunning || quizRunning ? 500 : 1000);
+    const timer = setInterval(() => setNowTick(Date.now()), memRunning || quizRunning ? 250 : 1000);
     return () => clearInterval(timer);
   }, [plantData.memoryGame?.status, plantData.quizGame?.status, plantData.pestSince, plantData.dewSince]);
 
@@ -722,16 +1027,36 @@ export default function LovePlant() {
         dewSince: typeof state.dewSince === 'number' ? state.dewSince : null,
         shieldUntil: typeof state.shieldUntil === 'number' ? state.shieldUntil : 0,
         whackBest: { boy: state.whackBest?.boy || 0, girl: state.whackBest?.girl || 0 },
+        whackHardBest: { boy: state.whackHardBest?.boy || 0, girl: state.whackHardBest?.girl || 0 },
+        careStreak: {
+          count: state.careStreak?.count || 0,
+          lastDate: state.careStreak?.lastDate || '',
+          claimedMilestones: Array.isArray(state.careStreak?.claimedMilestones) ? state.careStreak.claimedMilestones : [],
+        },
+        careLogs: Array.isArray(state.careLogs) ? state.careLogs : [],
+        dailyQuests: state.dailyQuests && typeof state.dailyQuests === 'object' ? state.dailyQuests : {},
+        treeWishes: Array.isArray(state.treeWishes) ? state.treeWishes : [],
+        decorPresets: Array.isArray(state.decorPresets) ? state.decorPresets : [],
         lixiGame: {
           ...defaultPlant.lixiGame,
           ...lx,
           envelopes: Array.isArray(lx?.envelopes) ? lx.envelopes : [],
+          scores: {
+            boy: Number(lx?.scores?.boy || 0),
+            girl: Number(lx?.scores?.girl || 0),
+          },
+          shields: {
+            boy: Number(lx?.shields?.boy || 0),
+            girl: Number(lx?.shields?.girl || 0),
+          },
         },
         memoryGame: {
           ...defaultPlant.memoryGame,
           ...mem,
+          mode: mem?.mode === 'hard' ? 'hard' : 'normal',
           cards: Array.isArray(mem?.cards) ? mem.cards : [],
           flipped: Array.isArray(mem?.flipped) ? mem.flipped : [],
+          swappedPair: Array.isArray(mem?.swappedPair) ? mem.swappedPair : [],
         },
         quizGame: {
           ...defaultPlant.quizGame,
@@ -748,6 +1073,26 @@ export default function LovePlant() {
           attempts: Array.isArray(cg?.attempts) ? cg.attempts : [],
           hintSlot: typeof cg?.hintSlot === 'number' ? cg.hintSlot : null,
           hintSymbol: cg?.hintSymbol || '',
+        },
+        oanquanGame: {
+          ...createDefaultOAnQuanState(),
+          ...(state.oanquanGame || {}),
+          board:
+            Array.isArray(state.oanquanGame?.board) && state.oanquanGame.board.length === 12
+              ? state.oanquanGame.board
+              : createInitialOAnQuanBoard(),
+          scores: {
+            boy: {
+              quan: state.oanquanGame?.scores?.boy?.quan || 0,
+              dan: state.oanquanGame?.scores?.boy?.dan || 0,
+              debt: state.oanquanGame?.scores?.boy?.debt || 0,
+            },
+            girl: {
+              quan: state.oanquanGame?.scores?.girl?.quan || 0,
+              dan: state.oanquanGame?.scores?.girl?.dan || 0,
+              debt: state.oanquanGame?.scores?.girl?.debt || 0,
+            },
+          },
         },
       };
     };
@@ -943,16 +1288,10 @@ export default function LovePlant() {
     music: BASE_CARE_LIMITS.music + (myBonusLimits.music || 0),
   };
 
-  // Pháo hoa
+  // Pháo hoa thực tế bắn từ mặt đất lên bầu trời Vườn Đào
   const triggerGardenFireworks = useCallback((burstCount = 4) => {
     setIsFireworkBursting(true);
     playGardenFireworkSound();
-    confetti({
-      particleCount: 55,
-      spread: 85,
-      origin: { y: 0.55 },
-      colors: ['#dc2626', '#facc15', '#fb7185', '#fde047'],
-    });
     if (gardenFwTriggerRef.current) {
       gardenFwTriggerRef.current(burstCount);
     }
@@ -962,10 +1301,7 @@ export default function LovePlant() {
   useEffect(() => {
     const canvas = gardenFwCanvasRef.current;
     if (!canvas) return;
-    const ctx = canvas.getContext('2d');
     let animId;
-    const sparks = [];
-    const palette = ['#fde047', '#f43f5e', '#fb7185', '#f97316', '#38bdf8', '#a855f7'];
 
     const resize = () => {
       const parent = canvas.parentElement;
@@ -974,74 +1310,44 @@ export default function LovePlant() {
       canvas.height = parent.clientHeight;
     };
     resize();
-    window.addEventListener('resize', resize);
 
-    const spawnBurst = (cx, cy) => {
-      const color = palette[Math.floor(Math.random() * palette.length)];
-      const count = 36;
-      for (let i = 0; i < count; i++) {
-        const angle = (Math.PI * 2 * i) / count + (Math.random() - 0.5) * 0.2;
-        const speed = 1.5 + Math.random() * 3.8;
-        sparks.push({
-          x: cx,
-          y: cy,
-          vx: Math.cos(angle) * speed,
-          vy: Math.sin(angle) * speed,
-          alpha: 1,
-          decay: 0.018 + Math.random() * 0.012,
-          color,
-          size: 2 + Math.random() * 1.8,
-        });
-      }
+    const fw = createRealFireworksController(canvas, {
+      transparentOverlay: true,
+      withSkyExtras: false,
+    });
+
+    const onResize = () => {
+      resize();
+      fw.resize(canvas.width, canvas.height);
     };
+    window.addEventListener('resize', onResize);
 
     gardenFwTriggerRef.current = (count = 4) => {
       for (let b = 0; b < count; b++) {
         setTimeout(() => {
-          spawnBurst(
-            canvas.width * (0.18 + Math.random() * 0.64),
-            canvas.height * (0.15 + Math.random() * 0.4)
+          fw.launch(
+            canvas.width * (0.16 + Math.random() * 0.68),
+            canvas.height * (0.12 + Math.random() * 0.34)
           );
-        }, b * 280);
+        }, b * 320);
       }
     };
 
     const tick = () => {
-      ctx.clearRect(0, 0, canvas.width, canvas.height);
-
-      if (stageInfo.level >= 8 && Math.random() < 0.015) {
-        spawnBurst(
-          canvas.width * (0.2 + Math.random() * 0.6),
-          canvas.height * (0.12 + Math.random() * 0.35)
+      if (stageInfo.level >= 8 && Math.random() < 0.014) {
+        fw.launch(
+          canvas.width * (0.18 + Math.random() * 0.64),
+          canvas.height * (0.12 + Math.random() * 0.32)
         );
       }
-
-      for (let i = sparks.length - 1; i >= 0; i--) {
-        const s = sparks[i];
-        s.x += s.vx;
-        s.y += s.vy;
-        s.vy += 0.05;
-        s.vx *= 0.97;
-        s.vy *= 0.97;
-        s.alpha -= s.decay;
-        if (s.alpha <= 0) {
-          sparks.splice(i, 1);
-          continue;
-        }
-        ctx.globalAlpha = s.alpha;
-        ctx.fillStyle = s.color;
-        ctx.beginPath();
-        ctx.arc(s.x, s.y, s.size, 0, Math.PI * 2);
-        ctx.fill();
-      }
-      ctx.globalAlpha = 1;
+      fw.step();
       animId = requestAnimationFrame(tick);
     };
 
     animId = requestAnimationFrame(tick);
     return () => {
       cancelAnimationFrame(animId);
-      window.removeEventListener('resize', resize);
+      window.removeEventListener('resize', onResize);
       gardenFwTriggerRef.current = null;
     };
   }, [stageInfo.level]);
@@ -1132,19 +1438,30 @@ export default function LovePlant() {
       },
     };
 
-    const nextExp = (plantData.exp || 0) + gainedExp;
+    const { nextStreak, milestoneHit } = advanceCareStreak(plantData.careStreak, todayStr);
+    const milestoneCoins = milestoneHit ? milestoneHit.coins : 0;
+    const milestoneExp = milestoneHit ? milestoneHit.exp : 0;
+    const nextExp = (plantData.exp || 0) + gainedExp + milestoneExp;
     const updated = {
       ...plantData,
       exp: nextExp,
       level: getStageInfo(nextExp).level,
-      coins: (plantData.coins || 0) + gainedCoins,
+      coins: (plantData.coins || 0) + gainedCoins + milestoneCoins,
       stats: nextStats,
       lastCareAt: new Date().toISOString(),
       dailyActions: updatedDaily,
-      lastLog: `${myRole === 'boy' ? '👑' : '🎀'} ${myDisplayName} vừa ${r.log}${smartNote}`,
+      careStreak: nextStreak,
+      careLogs: appendGardenLog(plantData.careLogs, myDisplayName, r.log),
+      lastLog: milestoneHit
+        ? `🔥 Chuỗi ${milestoneHit.days} ngày! +${milestoneCoins} Xu & +${milestoneExp} EXP!`
+        : `${myRole === 'boy' ? '👑' : '🎀'} ${myDisplayName} vừa ${r.log}${smartNote}`,
     };
 
-    triggerPop(`+${gainedExp} EXP • +${gainedCoins} Xu${smartNote}`);
+    triggerPop(
+      milestoneHit
+        ? `🔥 Chuỗi ${milestoneHit.days} ngày! +${milestoneCoins} Xu!`
+        : `+${gainedExp} EXP • +${gainedCoins} Xu${smartNote}`
+    );
     await saveAndSync(updated);
     setTimeout(() => setActiveEffect(null), 1000);
   };
@@ -1159,10 +1476,18 @@ export default function LovePlant() {
   const handleCollectBonus = async (kind) => {
     playNotificationChime();
     const latest = plantDataRef.current;
+    const todayQ = latest.dailyQuests?.[todayStr] || {};
+    const nextDailyQuests = {
+      ...(latest.dailyQuests || {}),
+      [todayStr]: { ...todayQ, cleanedHazard: true },
+    };
+
     if (kind === 'pest') {
       const updated = {
         ...latest,
         pestSince: null,
+        dailyQuests: nextDailyQuests,
+        careLogs: appendGardenLog(latest.careLogs, myDisplayName, 'bắt sâu bảo vệ cây 🐛'),
         lastLog: `${myDisplayName} đã bắt sâu kịp lúc để bảo vệ cây đào! 🐛`,
       };
       triggerPop('🛡️ Đã bắt sâu bảo vệ cây! (Tránh bị tụt EXP)');
@@ -1171,10 +1496,184 @@ export default function LovePlant() {
       const updated = {
         ...latest,
         dewSince: null,
+        dailyQuests: nextDailyQuests,
+        careLogs: appendGardenLog(latest.careLogs, myDisplayName, 'lau sương muối giữ nụ ❄️'),
         lastLog: `${myDisplayName} đã lau sương muối bảo vệ nụ đào! ❄️`,
       };
       triggerPop('🛡️ Đã lau sương muối! (Tránh bị tụt EXP)');
       await saveAndSync(updated);
+    }
+  };
+
+  // Nhắc nhẹ đối phương qua tin nhắn + nhật ký vườn
+  const handleRemindPartner = async () => {
+    const partnerName = myRole === 'boy' ? girlName : boyName;
+    const myAvatar =
+      myRole === 'boy'
+        ? coupleData.boy?.avatar || '/images/avatar-boy.svg'
+        : coupleData.girl?.avatar || '/images/avatar-girl.svg';
+
+    playNotificationChime();
+    await syncSendMessage({
+      id: `msg_plant_${Date.now()}`,
+      senderRole: myRole,
+      senderName: myDisplayName,
+      senderAvatar: myAvatar,
+      text: `🌸 ${partnerName} ơi vào Vườn Đào 3D tưới cây cùng mình nhé (+25% EXP đôi)! 💧✨`,
+      timestamp: Date.now(),
+    });
+    const latest = plantDataRef.current;
+    await saveAndSync({
+      ...latest,
+      careLogs: appendGardenLog(latest.careLogs, myDisplayName, `gửi lời nhắc tới ${partnerName} 💌`),
+      lastLog: `💌 ${myDisplayName} vừa nhắc ${partnerName} vào chăm cây!`,
+    });
+    triggerPop(`💌 Đã gửi lời nhắc cho ${partnerName}!`);
+  };
+
+  // Treo dải lụa điều ước lên cây đào 3D
+  const handleAddTreeWish = async (e) => {
+    e.preventDefault();
+    const txt = wishInput.trim();
+    if (!txt) return;
+    const latest = plantDataRef.current;
+    const newWish = {
+      id: `tw_${Date.now()}`,
+      authorRole: myRole,
+      authorName: myDisplayName,
+      text: txt,
+      createdAt: new Date().toISOString(),
+    };
+    const nextWishes = [newWish, ...(latest.treeWishes || [])].slice(0, 8);
+    setWishInput('');
+    triggerGardenFireworks(2);
+    await saveAndSync({
+      ...latest,
+      treeWishes: nextWishes,
+      careLogs: appendGardenLog(latest.careLogs, myDisplayName, 'treo dải lụa điều ước 🎀'),
+      lastLog: `🎀 ${myDisplayName} vừa treo điều ước lên cành đào!`,
+    });
+    triggerPop('🎀 Đã treo dải lụa điều ước lên cây!');
+  };
+
+  const handleDeleteTreeWish = async (wishId) => {
+    const latest = plantDataRef.current;
+    await saveAndSync({
+      ...latest,
+      treeWishes: (latest.treeWishes || []).filter((w) => w.id !== wishId),
+    });
+    setViewingWish(null);
+  };
+
+  // Nhiệm vụ ngày
+  const handleClaimDailyQuest = async (questId, ready, coins, exp, label) => {
+    const latest = plantDataRef.current;
+    const dayObj = latest.dailyQuests?.[todayStr] || {};
+    if (!ready || dayObj.claimed?.[questId]) return;
+    const boostedExp = applyDecorExpBonus(exp, latest.placedDecor);
+    const nextExp = (latest.exp || 0) + boostedExp;
+    triggerGardenFireworks(3);
+    await saveAndSync({
+      ...latest,
+      exp: nextExp,
+      level: getStageInfo(nextExp).level,
+      coins: (latest.coins || 0) + coins,
+      dailyQuests: {
+        ...(latest.dailyQuests || {}),
+        [todayStr]: {
+          ...dayObj,
+          claimed: { ...(dayObj.claimed || {}), [questId]: true },
+        },
+      },
+      careLogs: appendGardenLog(latest.careLogs, myDisplayName, `nhận thưởng "${label}" 🎯`),
+      lastLog: `🎯 Hoàn thành "${label}" (+${coins} Xu & +${boostedExp} EXP)!`,
+    });
+    triggerPop(`🎯 +${coins} Xu • +${boostedExp} EXP!`);
+  };
+
+  // Lưu & Áp dụng nhanh Bộ Phối Cảnh (Preset)
+  const handleSavePreset = async (e) => {
+    e.preventDefault();
+    const latest = plantDataRef.current;
+    const list = Array.isArray(latest.decorPresets) ? latest.decorPresets : [];
+    const name = presetNameInput.trim() || `Phối cảnh #${list.length + 1}`;
+    const preset = {
+      id: `pre_${Date.now()}`,
+      name,
+      potStyle: latest.potStyle || 'clay',
+      backdropStyle: latest.backdropStyle || 'spring_day',
+      placedDecor: { ...(latest.placedDecor || {}) },
+    };
+    setPresetNameInput('');
+    await saveAndSync({
+      ...latest,
+      decorPresets: [preset, ...list].slice(0, 3),
+    });
+    triggerPop(`💾 Đã lưu "${name}"!`);
+  };
+
+  const handleApplyPreset = async (preset) => {
+    const latest = plantDataRef.current;
+    const nextPot = (latest.unlockedPots || ['clay']).includes(preset.potStyle)
+      ? preset.potStyle
+      : latest.potStyle || 'clay';
+    const nextBd = (latest.unlockedBackdrops || ['spring_day']).includes(preset.backdropStyle)
+      ? preset.backdropStyle
+      : latest.backdropStyle || 'spring_day';
+    const safeDecor = {};
+    DECOR_ITEMS.forEach((d) => {
+      const owned = latest.inventory?.[d.id] || 0;
+      const want = preset.placedDecor?.[d.id] || 0;
+      safeDecor[d.id] = Math.min(owned, d.maxPlace, want);
+    });
+    await saveAndSync({
+      ...latest,
+      potStyle: nextPot,
+      backdropStyle: nextBd,
+      placedDecor: safeDecor,
+    });
+    triggerPop(`✨ Đã áp dụng "${preset.name}"!`);
+  };
+
+  // Gửi ảnh chụp Cây Đào 3D thẳng sang trang Locket Đôi Ta
+  const handleSendSnapshotToLocket = async () => {
+    if (!capturedTreeImg || isSendingToLocket) return;
+    setIsSendingToLocket(true);
+    try {
+      const nowIso = new Date().toISOString();
+      const newPhoto = {
+        id: `locket_tree_${Date.now()}`,
+        senderRole: myRole,
+        senderName: myDisplayName,
+        image: capturedTreeImg,
+        caption: `🌸 Cây Đào Cấp ${stageInfo.level}/10 của hai đứa (${boyName} & ${girlName})`,
+        timestamp: nowIso,
+        reactions: {},
+      };
+      let prevRemote = {};
+      try {
+        const remote = await syncPullGameState('locket_photo');
+        if (remote) prevRemote = remote;
+      } catch {}
+      const combined = [
+        ...(prevRemote.current ? [prevRemote.current] : []),
+        ...(Array.isArray(prevRemote.history) ? prevRemote.history : []),
+      ].filter((p, idx, arr) => p && p.id && p.id !== newPhoto.id && p.image && idx === arr.findIndex((x) => x.id === p.id));
+
+      const ok = await syncPushGameState('locket_photo', {
+        ...prevRemote,
+        current: newPhoto,
+        history: combined.slice(0, 18),
+      });
+      if (ok) {
+        confetti({ particleCount: 45, spread: 70, origin: { y: 0.55 } });
+        triggerPop('📸 Đã gửi ảnh Cây Đào 3D lên Locket!');
+        setCapturedTreeImg(null);
+      } else {
+        alert('Chưa đồng bộ được lên Cloud để gửi sang Locket!');
+      }
+    } finally {
+      setIsSendingToLocket(false);
     }
   };
 
@@ -1349,32 +1848,58 @@ export default function LovePlant() {
     });
   };
 
-  // ================= 1. LẬT THẺ 5 MÀN (CÂN BẰNG XU: TỐI ĐA 2 LẦN THƯỞNG/NGÀY) =================
+  // ================= 1. LẬT THẺ 6 MÀN THỬ THÁCH (2 CHẾ ĐỘ CHUẨN & SIÊU KHÓ) =================
   const memGame = plantData.memoryGame || defaultPlant.memoryGame;
   const memRewardsToday = plantData.dailyMemoryRewards?.[todayStr] || 0;
+  const isMemPeeking =
+    memGame.status === 'playing' && Boolean(memGame.peekUntil) && nowTick < memGame.peekUntil;
+  const memPeekSecondsLeft = isMemPeeking
+    ? Math.max(0.1, (memGame.peekUntil - nowTick) / 1000).toFixed(1)
+    : 0;
   const memSecondsLeft =
     memGame.status === 'playing' && memGame.endsAt
-      ? Math.max(0, Math.ceil((memGame.endsAt - nowTick) / 1000))
+      ? isMemPeeking
+        ? Math.max(0, Math.round((memGame.endsAt - memGame.peekUntil) / 1000))
+        : Math.max(0, Math.ceil((memGame.endsAt - nowTick) / 1000))
       : 0;
 
   useEffect(() => {
-    if (memGame.status === 'playing' && memGame.endsAt && nowTick >= memGame.endsAt) {
+    if (
+      memGame.status === 'playing' &&
+      !isMemPeeking &&
+      memGame.endsAt &&
+      nowTick >= memGame.endsAt
+    ) {
+      playWhackHitSound('bomb');
       saveAndSync({
         ...plantDataRef.current,
         memoryGame: { ...memGame, status: 'timeout' },
       });
     }
-  }, [memGame, nowTick, saveAndSync]);
+  }, [memGame, isMemPeeking, nowTick, saveAndSync]);
 
-  const startMemoryStage = async (stageNum = 1) => {
-    const { cfg, cards } = createMemoryStageDeck(stageNum);
+  const startMemoryStage = async (stageNum = 1, modeOverride = null) => {
+    const chosenMode = modeOverride || memGame.mode || 'normal';
+    const { cards, stageSeconds, maxMistakes, peekMs } = createMemoryStageDeck(stageNum, chosenMode);
+    const now = Date.now();
+    const peekUntil = now + peekMs;
     const nextMem = {
       status: 'playing',
+      mode: chosenMode,
       stage: stageNum,
       cards,
       flipped: [],
       moves: stageNum === 1 ? 0 : memGame.moves || 0,
-      endsAt: Date.now() + cfg.seconds * 1000,
+      combo: stageNum === 1 ? 0 : memGame.combo || 0,
+      maxCombo: stageNum === 1 ? 0 : memGame.maxCombo || 0,
+      mistakesLeft: maxMistakes,
+      maxMistakes,
+      wrongStreak: 0,
+      peekUntil,
+      endsAt: peekUntil + stageSeconds * 1000,
+      swappedPair: [],
+      swappedNoticeAt: 0,
+      specialNotice: `👀 Ghi nhớ nhanh vị trí các thẻ trong ${(peekMs / 1000).toFixed(1)}s!`,
       lastActor: myDisplayName,
       rewardGranted: false,
     };
@@ -1384,7 +1909,11 @@ export default function LovePlant() {
   const handleFlipMemoryCard = async (idx) => {
     const latest = plantDataRef.current;
     const mg = latest.memoryGame || {};
-    if (mg.status !== 'playing' || memSecondsLeft <= 0) return;
+    const now = Date.now();
+    if (mg.status !== 'playing') return;
+    if (mg.peekUntil && now < mg.peekUntil) return; // Đang pha ghi nhớ nhanh
+    if (mg.endsAt && now >= mg.endsAt) return;
+
     const flipped = Array.isArray(mg.flipped) ? mg.flipped : [];
     if (flipped.length >= 2 || flipped.includes(idx) || mg.cards[idx]?.matched) return;
 
@@ -1392,6 +1921,7 @@ export default function LovePlant() {
     const nextMoves = nextFlipped.length === 2 ? (mg.moves || 0) + 1 : mg.moves || 0;
 
     if (nextFlipped.length === 1) {
+      playWhackHitSound('miss');
       await saveAndSync({
         ...latest,
         memoryGame: { ...mg, flipped: nextFlipped, lastActor: myDisplayName },
@@ -1400,22 +1930,54 @@ export default function LovePlant() {
     }
 
     const [i1, i2] = nextFlipped;
-    const isMatch = mg.cards[i1]?.symbol === mg.cards[i2]?.symbol;
+    const c1 = mg.cards[i1];
+    const c2 = mg.cards[i2];
+    const isMatch = c1?.symbol === c2?.symbol;
+    const stageCfg = MEMORY_STAGES.find((s) => s.stage === (mg.stage || 1)) || MEMORY_STAGES[0];
+    const isHardMode = mg.mode === 'hard';
 
     if (isMatch) {
       const updatedCards = mg.cards.map((c, i) =>
         i === i1 || i === i2 ? { ...c, matched: true } : c
       );
-      const allMatched = updatedCards.every((c) => c.matched);
+      const nextCombo = (mg.combo || 0) + 1;
+      const nextMaxCombo = Math.max(mg.maxCombo || 0, nextCombo);
 
+      let nextEndsAt = mg.endsAt || now;
+      let bonusCoinsInstant = 0;
+      let specialNotice = nextCombo >= 2 ? `🔥 Combo x${nextCombo}! (+2s)` : '';
+
+      if (nextCombo >= 2) {
+        nextEndsAt += 2000;
+      }
+
+      if (c1?.kind === 'clock') {
+        nextEndsAt += 5000;
+        specialNotice = '⏱️ Ghép Đồng Hồ: +5 giây!';
+        playWhackHitSound('jackpot', nextCombo);
+      } else if (c1?.kind === 'bomb') {
+        bonusCoinsInstant = 5;
+        specialNotice = '🛡️ Gỡ Pháo Bẫy thành công: +5 Xu!';
+        playWhackHitSound('jackpot', nextCombo);
+      } else {
+        playWhackHitSound('hit', nextCombo);
+      }
+
+      const allMatched = updatedCards.every((c) => c.matched);
       if (!allMatched) {
         await saveAndSync({
           ...latest,
+          coins: (latest.coins || 0) + bonusCoinsInstant,
           memoryGame: {
             ...mg,
             cards: updatedCards,
             flipped: [],
             moves: nextMoves,
+            combo: nextCombo,
+            maxCombo: nextMaxCombo,
+            wrongStreak: 0,
+            endsAt: nextEndsAt,
+            specialNotice,
             lastActor: myDisplayName,
           },
         });
@@ -1423,34 +1985,45 @@ export default function LovePlant() {
       }
 
       const canRewardToday = (latest.dailyMemoryRewards?.[todayStr] || 0) < 2;
-      if (mg.stage < 5) {
+      const totalStages = MEMORY_STAGES.length;
+      if ((mg.stage || 1) < totalStages) {
         playNotificationChime();
+        const stageClearCoins = canRewardToday ? (isHardMode ? 8 : 5) : 0;
         await saveAndSync({
           ...latest,
-          coins: (latest.coins || 0) + (canRewardToday ? 5 : 0),
+          coins: (latest.coins || 0) + bonusCoinsInstant + stageClearCoins,
           memoryGame: {
             ...mg,
             status: 'stage_clear',
             cards: updatedCards,
             flipped: [],
             moves: nextMoves,
+            combo: nextCombo,
+            maxCombo: nextMaxCombo,
+            wrongStreak: 0,
+            endsAt: nextEndsAt,
+            specialNotice,
             lastActor: myDisplayName,
           },
-          lastLog: `${myDisplayName} qua Màn ${mg.stage} Lật Thẻ${canRewardToday ? ' (+5 Xu)' : ''} 🧠`,
+          lastLog: `${myDisplayName} qua Màn ${mg.stage}/${totalStages} Lật Thẻ${stageClearCoins ? ` (+${stageClearCoins} Xu)` : ''} 🧠`,
         });
       } else {
-        const memBaseExp = canRewardToday ? 25 : 5;
+        const memBaseExp = canRewardToday ? (isHardMode ? 40 : 25) : 6;
         const memEarnedExp = applyDecorExpBonus(memBaseExp, latest.placedDecor);
+        const winCoins = canRewardToday ? (isHardMode ? 55 : 35) : 0;
         const nextExp = (latest.exp || 0) + memEarnedExp;
-        const nextCoins = (latest.coins || 0) + (canRewardToday ? 35 : 0);
+        const nextCoins = (latest.coins || 0) + bonusCoinsInstant + winCoins;
         const nextBonus = canRewardToday
-          ? buildGrantedBonusLimits(latest, { water: 1, sun: 1, nutrient: 1, music: 1 })
+          ? buildGrantedBonusLimits(
+              latest,
+              isHardMode ? { water: 2, sun: 1, nutrient: 1, music: 1 } : { water: 1, sun: 1, nutrient: 1, music: 1 }
+            )
           : latest.bonusLimits;
         const nextMemRewards = canRewardToday
           ? { ...(latest.dailyMemoryRewards || {}), [todayStr]: (latest.dailyMemoryRewards?.[todayStr] || 0) + 1 }
           : latest.dailyMemoryRewards;
 
-        triggerGardenFireworks(5);
+        triggerGardenFireworks(isHardMode ? 6 : 5);
         await saveAndSync({
           ...latest,
           exp: nextExp,
@@ -1464,36 +2037,119 @@ export default function LovePlant() {
             cards: updatedCards,
             flipped: [],
             moves: nextMoves,
+            combo: nextCombo,
+            maxCombo: nextMaxCombo,
+            wrongStreak: 0,
+            specialNotice,
             lastActor: myDisplayName,
             rewardGranted: canRewardToday,
           },
           lastLog: canRewardToday
-            ? `🏆 Vượt 5 màn Lật Thẻ! Nhận +35 Xu & +1 lượt Tưới/Nắng/Phân/Nhạc!`
-            : `🏆 Thắng 5 màn Lật Thẻ (đã nhận đủ 2 ván thưởng Xu hôm nay)!`,
+            ? `🏆 Chinh phục ${totalStages} màn Lật Thẻ (${isHardMode ? 'Siêu Khó' : 'Chuẩn'})! +${winCoins} Xu & thêm lượt chăm!`
+            : `🏆 Thắng ${totalStages} màn Lật Thẻ (đã nhận đủ 2 ván thưởng Xu hôm nay)!`,
         });
       }
+      return;
+    }
+
+    // Lật sai cặp
+    const nextMistakesLeft = Math.max(0, (mg.mistakesLeft ?? stageCfg.maxMistakes) - 1);
+    const nextWrongStreak = (mg.wrongStreak || 0) + 1;
+    const hitBomb = c1?.kind === 'bomb' || c2?.kind === 'bomb';
+    let nextEndsAt = mg.endsAt || now;
+    let specialNotice = '';
+
+    if (hitBomb) {
+      nextEndsAt = Math.max(now + 1000, nextEndsAt - 3000);
+      specialNotice = '💣 Trượt cặp Pháo Bẫy! Phạt -3 giây & -1 ❤️';
+      playWhackHitSound('bomb');
     } else {
+      playWhackHitSound('miss');
+    }
+
+    if (nextMistakesLeft <= 0) {
+      playWhackHitSound('bomb');
       await saveAndSync({
         ...latest,
         memoryGame: {
           ...mg,
           flipped: nextFlipped,
           moves: nextMoves,
+          combo: 0,
+          mistakesLeft: 0,
+          status: 'lost_hearts',
+          specialNotice: '💔 Hết lượt tim mất rồi!',
           lastActor: myDisplayName,
         },
       });
-
-      setTimeout(() => {
-        const cur = plantDataRef.current;
-        const lm = cur.memoryGame;
-        if (lm && lm.status === 'playing' && Array.isArray(lm.flipped) && lm.flipped.length === 2) {
-          saveAndSync({
-            ...cur,
-            memoryGame: { ...lm, flipped: [] },
-          });
-        }
-      }, 650);
+      return;
     }
+
+    await saveAndSync({
+      ...latest,
+      memoryGame: {
+        ...mg,
+        flipped: nextFlipped,
+        moves: nextMoves,
+        combo: 0,
+        mistakesLeft: nextMistakesLeft,
+        wrongStreak: nextWrongStreak,
+        endsAt: nextEndsAt,
+        specialNotice,
+        lastActor: myDisplayName,
+      },
+    });
+
+    setTimeout(() => {
+      const cur = plantDataRef.current;
+      const lm = cur.memoryGame;
+      if (!lm || lm.status !== 'playing' || !Array.isArray(lm.flipped) || lm.flipped.length !== 2) return;
+
+      const curCfg = MEMORY_STAGES.find((s) => s.stage === (lm.stage || 1)) || MEMORY_STAGES[0];
+      const swapLimit = lm.mode === 'hard' ? (curCfg.stage >= 3 ? Math.min(2, curCfg.swapStreak || 2) : 3) : curCfg.swapStreak;
+
+      let nextCards = lm.cards;
+      let nextWrong = lm.wrongStreak || 0;
+      let swappedPair = [];
+      let swappedNoticeAt = lm.swappedNoticeAt || 0;
+      let swapMsg = lm.specialNotice || '';
+
+      // Twist 🌀: Sai liên tiếp đủ ngưỡng -> đảo chỗ 2 thẻ chưa ghép!
+      if (swapLimit > 0 && nextWrong >= swapLimit) {
+        const unmatchedIndices = [];
+        (lm.cards || []).forEach((c, i) => {
+          if (!c.matched) unmatchedIndices.push(i);
+        });
+        if (unmatchedIndices.length >= 2) {
+          const idxA = unmatchedIndices[Math.floor(Math.random() * unmatchedIndices.length)];
+          let idxB = unmatchedIndices[Math.floor(Math.random() * unmatchedIndices.length)];
+          while (idxB === idxA) {
+            idxB = unmatchedIndices[Math.floor(Math.random() * unmatchedIndices.length)];
+          }
+          nextCards = [...lm.cards];
+          const temp = nextCards[idxA];
+          nextCards[idxA] = nextCards[idxB];
+          nextCards[idxB] = temp;
+          swappedPair = [idxA, idxB];
+          swappedNoticeAt = Date.now();
+          nextWrong = 0;
+          swapMsg = '🌀 Sai liên tiếp! 2 thẻ vừa tự đổi chỗ cho nhau!';
+        }
+      }
+
+      saveAndSync({
+        ...cur,
+        memoryGame: {
+          ...lm,
+          cards: nextCards,
+          flipped: [],
+          wrongStreak: nextWrong,
+          swappedPair,
+          swappedNoticeAt,
+          specialNotice: swapMsg,
+        },
+      });
+    }, 680);
   };
 
   const handleExitMemory = async () => {
@@ -1512,7 +2168,7 @@ export default function LovePlant() {
       : 0;
 
   const currentQuizId = quizGame.questionIds?.[quizGame.currentIdx || 0];
-  const currentQuiz = QUIZ_BANK.find((q) => q.id === currentQuizId) || null;
+  const currentQuiz = QUIZ_BY_ID.get(currentQuizId) || null;
 
   const finishQuizRound = useCallback(
     async (basePlant, reasonNote = '') => {
@@ -1599,10 +2255,23 @@ export default function LovePlant() {
     }
   }, [quizGame.status, quizGame.roundEndsAt, nowTick, finishQuizRound]);
 
-  const handleStartQuizRound = async () => {
-    const deck = generateQuizDeck(QUIZ_TOTAL_QUESTIONS);
+  const handleStartQuizRound = async (overrideRandom = false) => {
+    const useRandom = overrideRandom || selectedTopicId !== 'all' || selectedExamNo === 'random';
+    const examNum = useRandom ? null : Number(selectedExamNo) || 1;
+    const deck = generateQuizDeck(QUIZ_TOTAL_QUESTIONS, examNum, selectedTopicId);
+    const topicLabel =
+      selectedTopicId !== 'all'
+        ? QUIZ_TOPICS.find((t) => t.id === selectedTopicId)?.label || selectedTopicId
+        : null;
+    const examLabel = examNum
+      ? `Đề ${String(examNum).padStart(2, '0')}/${QUIZ_EXAM_COUNT}`
+      : topicLabel
+      ? `Chủ đề: ${topicLabel}`
+      : 'Đề Ngẫu Nhiên';
+
     const nextQuiz = {
       status: 'playing',
+      examLabel,
       questionIds: deck.map((q) => q.id),
       currentIdx: 0,
       score: 0,
@@ -1647,25 +2316,55 @@ export default function LovePlant() {
     setTimeout(() => advanceQuizStep(plantDataRef.current, idxAtAnswer), 1400);
   };
 
-  // ================= 3. RÚT LÌ XÌ (1 VÁN THƯỞNG/NGÀY) =================
+  // ================= 3. RÚT LÌ XÌ ĐẤU TRÍ 12 BAO (KHO BÁU VS PHÁO BẪY) =================
   const lixiGame = plantData.lixiGame || defaultPlant.lixiGame;
   const lixiRoundsToday = plantData.dailyLixiRounds?.[todayStr] || 0;
+  const myLixiPeekedInRound =
+    Boolean(lixiGame.roundId) && lixiLocalPeek.roundId === lixiGame.roundId && lixiLocalPeek.idx !== null;
+  const unOpenedLixiEnvs = (lixiGame.envelopes || []).filter((e) => !e.openedBy);
+  const remainingLixiBombs = unOpenedLixiEnvs.filter((e) => e.isBomb).length;
 
   const handleStartLixiRound = async () => {
     const freshBoard = createShuffledLixiBoard();
+    const roundId = `lx_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+    setLixiPeekMode(false);
+    setLixiLocalPeek({ roundId, idx: null, isBomb: false });
     await saveAndSync({
       ...plantDataRef.current,
       lixiGame: {
         status: 'playing',
+        roundId,
         envelopes: freshBoard,
-        turn: 'boy',
-        lastReveal: '',
+        turn: myRole,
+        scores: { boy: 0, girl: 0 },
+        shields: { boy: 0, girl: 0 },
+        winner: null,
+        dareText: '',
+        lastReveal: `🎴 Đã bày 12 phong bao! (Có 2 quả 🧨 Pháo Xịt ẩn — dùng 🔮 Soi Mật thật khéo nhé!)`,
         roundRewarded: false,
       },
     });
   };
 
+  const handlePeekLixiEnvelope = (idx) => {
+    if (!lixiPeekMode || lixiGame.status !== 'playing' || myLixiPeekedInRound) return;
+    const env = lixiGame.envelopes?.[idx];
+    if (!env || env.openedBy) return;
+    playWhackHitSound(env.isBomb ? 'bomb' : 'jackpot', 2);
+    setLixiPeekMode(false);
+    setLixiLocalPeek({
+      roundId: lixiGame.roundId,
+      idx,
+      isBomb: Boolean(env.isBomb),
+    });
+  };
+
   const handleDrawLixiEnvelope = async (idx) => {
+    if (lixiPeekMode) {
+      handlePeekLixiEnvelope(idx);
+      return;
+    }
+
     const latest = plantDataRef.current;
     const lg = latest.lixiGame || {};
     if (lg.status !== 'playing') return;
@@ -1674,12 +2373,77 @@ export default function LovePlant() {
     if (lg.turn && lg.turn !== myRole) return;
 
     const canEarnToday = (latest.dailyLixiRounds?.[todayStr] || 0) < 1;
-    const nextTurn = myRole === 'boy' ? 'girl' : 'boy';
+    const oppRole = myRole === 'boy' ? 'girl' : 'boy';
+    const nextScores = {
+      boy: Number(lg.scores?.boy || 0),
+      girl: Number(lg.scores?.girl || 0),
+    };
+    const nextShields = {
+      boy: Number(lg.shields?.boy || 0),
+      girl: Number(lg.shields?.girl || 0),
+    };
 
-    const nextEnvelopes = lg.envelopes.map((e, i) =>
-      i === idx ? { ...e, openedBy: myRole } : e
+    let revealMsg = `${myDisplayName} mở "${env.symbol}": ${env.text}`;
+    let shieldedHit = false;
+
+    if (env.isBomb) {
+      if (nextShields[myRole] > 0) {
+        nextShields[myRole] -= 1;
+        shieldedHit = true;
+        revealMsg = `🛡️ ${myDisplayName} gặp 🧨 Pháo Xịt nhưng ĐƯỢC KHIÊN BẢO VỆ (-0đ)!`;
+        playWhackHitSound('jackpot', 4);
+      } else {
+        nextScores[myRole] = Math.max(-20, nextScores[myRole] + (env.pts || -12));
+        playWhackHitSound('bomb');
+      }
+    } else {
+      nextScores[myRole] += env.pts || 0;
+      if (env.stealPts) {
+        const stolen = Math.min(Math.max(0, nextScores[oppRole]), env.stealPts);
+        nextScores[oppRole] -= stolen;
+        nextScores[myRole] += stolen;
+        revealMsg = `🥷 ${myDisplayName} trộm gọn +${stolen}đ từ ${partnerName} & +${env.pts}đ!`;
+      }
+      if (env.grantShield) {
+        nextShields[myRole] += 1;
+      }
+      playWhackHitSound(env.kind === 'jackpot' || env.stealPts ? 'jackpot' : 'hit', 3);
+    }
+
+    let nextEnvelopes = (lg.envelopes || []).map((e, i) =>
+      i === idx ? { ...e, openedBy: myRole, blockedByShield: shieldedHit } : e
     );
-    const allDone = nextEnvelopes.every((e) => Boolean(e.openedBy));
+
+    // Nếu trúng thẻ 🌀 Tráo Bao: xáo trộn vị trí & chữ thư pháp các bao chưa mở!
+    if (env.shuffleRest) {
+      const closedEnvs = nextEnvelopes.filter((e) => !e.openedBy);
+      for (let i = closedEnvs.length - 1; i > 0; i--) {
+        const j = Math.floor(Math.random() * (i + 1));
+        const tmp = closedEnvs[i];
+        closedEnvs[i] = closedEnvs[j];
+        closedEnvs[j] = tmp;
+      }
+      let ci = 0;
+      nextEnvelopes = nextEnvelopes.map((e) => {
+        if (e.openedBy) return e;
+        const picked = closedEnvs[ci++];
+        return { ...picked, symbol: e.symbol, id: e.id };
+      });
+      // Xóa kết quả soi cũ vì các bao đã tráo chỗ!
+      setLixiLocalPeek({ roundId: lg.roundId, idx: null, isBomb: false });
+      revealMsg = `🌀 ${myDisplayName} rút được Tráo Bàn (+6đ)! Tất cả bao chưa mở vừa đổi chỗ!`;
+    }
+
+    const unopenedAfter = nextEnvelopes.filter((e) => !e.openedBy);
+    const onlyBombsLeft = unopenedAfter.length > 0 && unopenedAfter.every((e) => e.isBomb);
+    const allDone = unopenedAfter.length === 0 || onlyBombsLeft;
+
+    // Nếu chỉ còn toàn bom -> lật mở nốt cho cả 2 cùng xem vị trí bom
+    if (onlyBombsLeft) {
+      nextEnvelopes = nextEnvelopes.map((e) => (e.openedBy ? e : { ...e, openedBy: 'revealed_bomb' }));
+    }
+
+    const nextTurn = allDone ? lg.turn : env.extraTurn ? myRole : oppRole;
 
     let nextCoins = latest.coins || 0;
     let nextExp = latest.exp || 0;
@@ -1692,18 +2456,41 @@ export default function LovePlant() {
       }
     }
 
+    let winner = null;
+    let dareText = '';
     const nextRoundsMap = { ...(latest.dailyLixiRounds || {}) };
-    if (allDone && canEarnToday) {
-      nextRoundsMap[todayStr] = (nextRoundsMap[todayStr] || 0) + 1;
-    }
 
-    playNotificationChime();
-    confetti({
-      particleCount: 35,
-      spread: 70,
-      origin: { y: 0.6 },
-      colors: ['#dc2626', '#facc15', '#fb7185'],
-    });
+    if (allDone) {
+      winner =
+        nextScores.boy > nextScores.girl
+          ? 'boy'
+          : nextScores.girl > nextScores.boy
+          ? 'girl'
+          : 'draw';
+      dareText = LIXI_DARES[Math.floor(Math.random() * LIXI_DARES.length)];
+
+      if (canEarnToday) {
+        const winBonusCoins = winner === 'draw' ? 10 : 18;
+        nextCoins += winBonusCoins;
+        nextExp += applyDecorExpBonus(12, latest.placedDecor);
+        nextRoundsMap[todayStr] = (nextRoundsMap[todayStr] || 0) + 1;
+      }
+
+      triggerGardenFireworks(4);
+      confetti({
+        particleCount: 65,
+        spread: 80,
+        origin: { y: 0.6 },
+        colors: ['#dc2626', '#facc15', '#fb7185'],
+      });
+    } else if (env.kind === 'jackpot' || env.stealPts) {
+      confetti({
+        particleCount: 35,
+        spread: 70,
+        origin: { y: 0.6 },
+        colors: ['#dc2626', '#facc15', '#fb7185'],
+      });
+    }
 
     await saveAndSync({
       ...latest,
@@ -1713,17 +2500,24 @@ export default function LovePlant() {
       bonusLimits: nextBonus,
       dailyLixiRounds: nextRoundsMap,
       lixiGame: {
+        ...lg,
         status: allDone ? 'finished' : 'playing',
         envelopes: nextEnvelopes,
         turn: nextTurn,
-        lastReveal: `${myDisplayName} rút được: ${env.text}${!canEarnToday ? ' (Chơi vui — đã nhận đủ thưởng hôm nay)' : ''}`,
-        roundRewarded: allDone,
+        scores: nextScores,
+        shields: nextShields,
+        winner,
+        dareText,
+        lastReveal: revealMsg,
+        roundRewarded: allDone && canEarnToday,
       },
-      lastLog: `🧧 ${myDisplayName} rút bao "${env.symbol}": ${env.text}`,
+      lastLog: allDone
+        ? `🧧 Đấu Trí Lì Xì xong: ${winner === 'draw' ? 'Hòa!' : `${winner === 'boy' ? boyName : girlName} thắng (${nextScores.boy}-${nextScores.girl})!`}`
+        : `🧧 ${revealMsg}`,
     });
   };
 
-  // ================= 4. ĐẬP SÂU KIỂU ĐẬP CHUỘT CHŨI ARCADE 25S =================
+  // ================= 4. ĐẬP SÂU ĐẤU TRƯỜNG GANH ĐUA (THƯỜNG 25S / KHÓ 30S) =================
   const whackRewardsToday = plantData.dailyWhackRewards?.[todayStr]?.[myRole] || 0;
 
   useEffect(() => {
@@ -1733,13 +2527,21 @@ export default function LovePlant() {
       setWhackState((prev) => {
         if (!prev.active) return prev;
         if (prev.timeLeft <= 1) {
-          return { ...prev, active: false, timeLeft: 0, cells: Array(9).fill(null), malletHole: null };
+          return {
+            ...prev,
+            active: false,
+            timeLeft: 0,
+            endedNaturally: true,
+            endReason: 'timeout',
+            cells: Array(9).fill(null),
+            malletHole: null,
+          };
         }
         return { ...prev, timeLeft: prev.timeLeft - 1 };
       });
     }, 1000);
 
-    // Nhịp trồi lên / thụt xuống tự nhiên từng hố giống máy Đập Chuột Chũi thật
+    // Nhịp trồi lên / thụt xuống tăng tốc dần theo điểm & giai đoạn Rush cuối trận
     const spawner = setInterval(() => {
       const now = Date.now();
       setWhackState((prev) => {
@@ -1753,9 +2555,12 @@ export default function LovePlant() {
           return cell;
         });
 
-        const isRush = prev.timeLeft <= 8;
-        const maxActive = isRush ? 3 : 2;
-        const spawnEveryMs = isRush ? 320 : 480;
+        const isHard = prev.mode === 'hard';
+        const isRush = prev.timeLeft <= 9;
+        const scoreFactor = Math.min(0.32, prev.score * 0.004);
+        const speedScale = Math.max(0.56, (isHard ? 0.86 : 1.0) - scoreFactor - (isRush ? 0.14 : 0));
+        const maxActive = isHard ? (isRush ? 4 : 3) : isRush ? 3 : 2;
+        const spawnEveryMs = Math.round((isHard ? 360 : 460) * speedScale);
         const activeCount = nextCells.filter(Boolean).length;
 
         if (activeCount < maxActive && now - whackLastSpawnRef.current >= spawnEveryMs) {
@@ -1765,11 +2570,12 @@ export default function LovePlant() {
           });
           if (emptyIndices.length > 0) {
             const slot = emptyIndices[Math.floor(Math.random() * emptyIndices.length)];
-            const pick = pickWhackEntity();
+            const pick = pickWhackEntity(prev.mode);
             const ttlBase = pick.minMs + Math.random() * (pick.maxMs - pick.minMs);
-            const ttl = isRush ? ttlBase * 0.78 : ttlBase;
+            const ttl = Math.max(460, Math.round(ttlBase * speedScale));
             nextCells[slot] = {
               ...pick,
+              hp: pick.hp || 1,
               uid: Math.random(),
               spawnedAt: now,
               expiresAt: now + ttl,
@@ -1779,9 +2585,12 @@ export default function LovePlant() {
           }
         }
 
-        return changed ? { ...prev, cells: nextCells } : prev;
+        const nextFuryActive = Boolean(prev.furyUntil && now < prev.furyUntil);
+        if (nextFuryActive !== prev.isFuryActive) changed = true;
+
+        return changed ? { ...prev, cells: nextCells, isFuryActive: nextFuryActive } : prev;
       });
-    }, 160);
+    }, 130);
 
     return () => {
       clearInterval(countdown);
@@ -1791,21 +2600,35 @@ export default function LovePlant() {
 
   const prevWhackActiveRef = useRef(false);
   useEffect(() => {
-    if (prevWhackActiveRef.current && !whackState.active && whackState.timeLeft === 0) {
+    if (prevWhackActiveRef.current && !whackState.active && whackState.endedNaturally) {
       const finalScore = whackState.score;
+      const isHard = whackState.mode === 'hard';
       const latest = plantDataRef.current;
       const todayUsed = latest.dailyWhackRewards?.[todayStr]?.[myRole] || 0;
-      const prevBest = latest.whackBest?.[myRole] || 0;
-      const isNewRecord = finalScore > prevBest;
+      const bestField = isHard ? 'whackHardBest' : 'whackBest';
+      const prevMyBest = latest[bestField]?.[myRole] || 0;
+      const partnerBest = latest[bestField]?.[partnerRole] || 0;
+      const isNewPersonalBest = finalScore > prevMyBest;
+      const beatPartnerRecord = finalScore > partnerBest && finalScore > 0;
 
       let addCoins = 0;
       let addExp = 0;
       let addLimit = null;
-      if (todayUsed < 2 && finalScore >= 24) {
-        addCoins = finalScore >= 40 ? 22 : 12;
-        addExp = applyDecorExpBonus(finalScore >= 40 ? 14 : 8, latest.placedDecor);
-        if (finalScore >= 40) addLimit = { water: 1 };
+      if (todayUsed < 2) {
+        if (isHard && finalScore >= 35) {
+          addCoins = finalScore >= 60 ? 32 : 18;
+          addExp = applyDecorExpBonus(finalScore >= 60 ? 22 : 12, latest.placedDecor);
+          if (finalScore >= 60) addLimit = { water: 1, sun: 1 };
+        } else if (!isHard && finalScore >= 24) {
+          addCoins = finalScore >= 45 ? 22 : 12;
+          addExp = applyDecorExpBonus(finalScore >= 45 ? 14 : 8, latest.placedDecor);
+          if (finalScore >= 45) addLimit = { water: 1 };
+        }
       }
+
+      // Thưởng nóng +8 Xu nếu lần đầu phá kỷ lục của đối phương!
+      const rivalryBonusCoins = beatPartnerRecord && prevMyBest <= partnerBest ? 8 : 0;
+      const totalCoinsEarned = addCoins + rivalryBonusCoins;
 
       const nextExp = (latest.exp || 0) + addExp;
       const nextBonus = addLimit ? buildGrantedBonusLimits(latest, addLimit) : latest.bonusLimits;
@@ -1820,45 +2643,106 @@ export default function LovePlant() {
             }
           : latest.dailyWhackRewards;
 
-      if (addCoins > 0 || isNewRecord) {
-        if (finalScore >= 40) triggerGardenFireworks(3);
+      if (totalCoinsEarned > 0 || isNewPersonalBest) {
+        if (beatPartnerRecord || finalScore >= (isHard ? 55 : 40)) {
+          triggerGardenFireworks(beatPartnerRecord ? 5 : 3);
+        }
         saveAndSync({
           ...latest,
           exp: nextExp,
           level: getStageInfo(nextExp).level,
-          coins: (latest.coins || 0) + addCoins,
+          coins: (latest.coins || 0) + totalCoinsEarned,
           bonusLimits: nextBonus,
           dailyWhackRewards: nextDailyWhack,
-          whackBest: {
-            ...(latest.whackBest || {}),
-            [myRole]: Math.max(prevBest, finalScore),
+          [bestField]: {
+            ...(latest[bestField] || {}),
+            [myRole]: Math.max(prevMyBest, finalScore),
           },
-          lastLog: `🔨 ${myDisplayName} đạt ${finalScore}đ (Combo ${whackState.maxCombo}) Đập Sâu${addCoins ? ` (+${addCoins} Xu)` : ''}!`,
+          lastLog: beatPartnerRecord
+            ? `🔥 ${myDisplayName} PHÁ KỶ LỤC Đập Sâu (${isHard ? 'Khó' : 'Thường'}) của ${partnerName}: ${finalScore}đ > ${partnerBest}đ!${totalCoinsEarned ? ` (+${totalCoinsEarned} Xu)` : ''}`
+            : `🔨 ${myDisplayName} đạt ${finalScore}đ (Combo ${whackState.maxCombo}) Đập Sâu${totalCoinsEarned ? ` (+${totalCoinsEarned} Xu)` : ''}!`,
         });
       }
 
+      // Mở Khung Chúc Mừng Phá Kỷ Lục nếu đạt kỷ lục mới hoặc vượt kỷ lục đối phương!
+      if ((isNewPersonalBest || beatPartnerRecord) && finalScore > 0) {
+        playNotificationChime();
+        confetti({
+          particleCount: beatPartnerRecord ? 90 : 55,
+          spread: 85,
+          origin: { y: 0.55 },
+          colors: ['#facc15', '#dc2626', '#f43f5e', '#34d399', '#38bdf8'],
+        });
+        setWhackChallengeSent(false);
+        setWhackRecordModal({
+          finalScore,
+          prevMyBest,
+          partnerBest,
+          isHard,
+          maxCombo: whackState.maxCombo,
+          hits: whackState.hits,
+          misses: whackState.misses || 0,
+          totalCoinsEarned,
+          rivalryBonusCoins,
+          addExp,
+          beatPartnerRecord,
+          isNewPersonalBest,
+        });
+      }
+
+      const endPrefix = whackState.endReason === 'hearts' ? '💔 Hết tim! ' : '';
       setWhackState((prev) => ({
         ...prev,
         resultMsg:
-          addCoins > 0
-            ? `🎉 Đạt ${finalScore}đ (Max Combo x${prev.maxCombo})! Nhận +${addCoins} Xu, +${addExp} EXP${addLimit ? ' & +1 Lượt Tưới' : ''}!`
+          totalCoinsEarned > 0
+            ? `${endPrefix}🎉 Đạt ${finalScore}đ (Combo x${prev.maxCombo})! +${totalCoinsEarned} Xu, +${addExp} EXP${beatPartnerRecord ? ' (Vượt kỷ lục đối phương! 🏆)' : ''}${addLimit ? ' & +lượt chăm' : ''}!`
+            : beatPartnerRecord
+            ? `${endPrefix}🏆 Đạt ${finalScore}đ — Đã VƯỢT KỶ LỤC của ${partnerName} (${partnerBest}đ)!`
             : todayUsed >= 2
-            ? `🎯 Đạt ${finalScore}đ (Combo ${prev.maxCombo})! (Đã nhận đủ 2 lượt thưởng hôm nay — vẫn lưu Kỷ lục!)`
-            : `😅 Đạt ${finalScore}đ (Cần ≥ 24đ để nhận thưởng Xu — cố lên nhé!).`,
+            ? `${endPrefix}🎯 Đạt ${finalScore}đ (Combo x${prev.maxCombo})! (Đã nhận đủ 2 lượt thưởng hôm nay)`
+            : `${endPrefix}😅 Đạt ${finalScore}đ (Cần ≥ ${isHard ? 35 : 24}đ để nhận Xu thưởng!).`,
       }));
     }
     prevWhackActiveRef.current = whackState.active;
-  }, [whackState.active, whackState.timeLeft, whackState.score, whackState.maxCombo, myRole, myDisplayName, todayStr, saveAndSync, triggerGardenFireworks]);
+  }, [
+    whackState.active,
+    whackState.endedNaturally,
+    whackState.endReason,
+    whackState.mode,
+    whackState.score,
+    whackState.maxCombo,
+    whackState.hits,
+    whackState.misses,
+    myRole,
+    partnerRole,
+    myDisplayName,
+    partnerName,
+    todayStr,
+    saveAndSync,
+    triggerGardenFireworks,
+  ]);
 
-  const handleStartWhack = () => {
+  const handleStartWhack = (mode = 'normal') => {
     whackLastSpawnRef.current = 0;
+    setWhackRecordModal(null);
+    setWhackChallengeSent(false);
+    const isHard = mode === 'hard';
     setWhackState({
       active: true,
+      mode: isHard ? 'hard' : 'normal',
       score: 0,
       combo: 0,
       maxCombo: 0,
       hits: 0,
-      timeLeft: WHACK_SECONDS,
+      misses: 0,
+      lives: WHACK_HARD_LIVES,
+      furyUntil: 0,
+      isFuryActive: false,
+      overtookRival: false,
+      showOvertakeBanner: false,
+      timeLeft: isHard ? WHACK_HARD_SECONDS : WHACK_SECONDS,
+      endedNaturally: false,
+      endReason: '',
       cells: Array(9).fill(null),
       hitFeedback: Array(9).fill(null),
       malletHole: null,
@@ -1866,17 +2750,55 @@ export default function LovePlant() {
     });
   };
 
+  const handleSendWhackChallenge = async () => {
+    if (!whackRecordModal || whackChallengeSent) return;
+    const myAvatar =
+      myRole === 'boy'
+        ? coupleData.boy?.avatar || '/images/avatar-boy.svg'
+        : coupleData.girl?.avatar || '/images/avatar-girl.svg';
+    const modeLabel = whackRecordModal.isHard ? 'Đấu Trường Khó' : 'Vườn Thường';
+    playNotificationChime();
+    setWhackChallengeSent(true);
+    await syncSendMessage({
+      id: `msg_whack_${Date.now()}`,
+      senderRole: myRole,
+      senderName: myDisplayName,
+      senderAvatar: myAvatar,
+      text: `🏆 ${partnerName} ơi! Mình vừa lập kỷ lục mới ${whackRecordModal.finalScore}đ (Combo x${whackRecordModal.maxCombo}) ở Đập Sâu (${modeLabel})! Vào phá kỷ lục đi nè 🔨🔥`,
+      timestamp: Date.now(),
+    });
+    const latest = plantDataRef.current;
+    await saveAndSync({
+      ...latest,
+      careLogs: appendGardenLog(
+        latest.careLogs,
+        myDisplayName,
+        `khiêu chiến Đập Sâu (${whackRecordModal.finalScore}đ) tới ${partnerName} 🏆`
+      ),
+      lastLog: `📣 ${myDisplayName} vừa gửi lời khiêu chiến ${whackRecordModal.finalScore}đ Đập Sâu tới ${partnerName}!`,
+    });
+  };
+
   const handleHitWhackCell = (idx) => {
     if (!whackState.active) return;
     const item = whackState.cells[idx];
     const swingUid = Math.random();
+    const now = Date.now();
 
     if (!item) {
       playWhackHitSound('miss');
       setWhackState((prev) => {
+        const missPenalty = prev.mode === 'hard' ? 2 : 1;
         const nextFeedback = [...prev.hitFeedback];
-        nextFeedback[idx] = { text: 'Hụt!', tone: 'miss', uid: swingUid };
-        return { ...prev, malletHole: { idx, uid: swingUid }, hitFeedback: nextFeedback };
+        nextFeedback[idx] = { text: `Hụt -${missPenalty}`, tone: 'miss', uid: swingUid };
+        return {
+          ...prev,
+          score: Math.max(0, prev.score - missPenalty),
+          combo: 0,
+          misses: (prev.misses || 0) + 1,
+          malletHole: { idx, uid: swingUid },
+          hitFeedback: nextFeedback,
+        };
       });
       setTimeout(() => {
         setWhackState((prev) => {
@@ -1892,38 +2814,107 @@ export default function LovePlant() {
       return;
     }
 
-    const isBomb = item.type === 'bomb';
-    const isJackpot = item.type === 'king' || item.type === 'lixi' || item.type === 'clock';
-    playWhackHitSound(isBomb ? 'bomb' : isJackpot ? 'jackpot' : 'hit', whackState.combo + 1);
+    const isHazard = Boolean(item.isHazard);
+    // Sâu giáp 2 hit: đập nhát 1 làm nứt giáp & giữ nguyên trên hố!
+    if (!isHazard && (item.hp || 1) > 1) {
+      playWhackHitSound('hit', whackState.combo + 1);
+      setWhackState((prev) => {
+        const nextCells = [...prev.cells];
+        if (nextCells[idx]) {
+          nextCells[idx] = {
+            ...nextCells[idx],
+            hp: (nextCells[idx].hp || 2) - 1,
+            badge: '💥1 HIT',
+            expiresAt: Math.max(nextCells[idx].expiresAt, now + 850),
+          };
+        }
+        const nextFeedback = [...prev.hitFeedback];
+        nextFeedback[idx] = { text: '🛡️ Nứt giáp!', tone: 'good', uid: swingUid };
+        return {
+          ...prev,
+          cells: nextCells,
+          hitFeedback: nextFeedback,
+          malletHole: { idx, uid: swingUid },
+        };
+      });
+      setTimeout(() => {
+        setWhackState((prev) => {
+          const cleared = [...prev.hitFeedback];
+          if (cleared[idx]?.uid === swingUid) cleared[idx] = null;
+          return {
+            ...prev,
+            hitFeedback: cleared,
+            malletHole: prev.malletHole?.uid === swingUid ? null : prev.malletHole,
+          };
+        });
+      }, 380);
+      return;
+    }
+
+    const isJackpot =
+      item.type === 'king' ||
+      item.type === 'armored' ||
+      item.type === 'lixi' ||
+      item.type === 'clock' ||
+      item.type === 'lightning';
+    playWhackHitSound(isHazard ? 'bomb' : isJackpot ? 'jackpot' : 'hit', whackState.combo + 1);
 
     setWhackState((prev) => {
       const nextCells = [...prev.cells];
       nextCells[idx] = null;
 
-      const nextCombo = isBomb ? 0 : prev.combo + 1;
-      const mult = nextCombo >= 10 ? 2 : nextCombo >= 5 ? 1.5 : 1;
-      const deltaPts = isBomb ? item.pts : Math.round(item.pts * mult);
+      const isHard = prev.mode === 'hard';
+      const isFury = prev.furyUntil && now < prev.furyUntil;
+      const nextCombo = isHazard ? 0 : prev.combo + 1;
+      const comboMult = nextCombo >= 10 ? 2 : nextCombo >= 5 ? 1.5 : 1;
+      const totalMult = comboMult * (isFury ? 2 : 1);
+      const deltaPts = isHazard ? item.pts : Math.round(item.pts * totalMult);
+      const nextLives = isHazard && isHard ? Math.max(0, prev.lives - 1) : prev.lives;
+      const outOfLives = isHard && nextLives <= 0;
+      const nextFuryUntil = item.furyMs ? Math.max(prev.furyUntil || 0, now + item.furyMs) : prev.furyUntil;
+
       const nextFeedback = [...prev.hitFeedback];
       nextFeedback[idx] = {
-        text: isBomb
-          ? '💥 -4!'
+        text: isHazard
+          ? `${item.type === 'bee' ? '🐝' : '💣'} ${deltaPts}${isHard ? ' -1❤️' : '!'}`
+          : item.furyMs
+          ? `⚡ X2 FURY!`
           : item.bonusTime
           ? `+${deltaPts} & +${item.bonusTime}s!`
-          : `+${deltaPts}${mult > 1 ? ` x${mult}` : ''}`,
-        tone: isBomb ? 'bomb' : isJackpot || mult > 1 ? 'great' : 'good',
+          : `+${deltaPts}${totalMult > 1 ? ` x${totalMult}` : ''}`,
+        tone: isHazard ? 'bomb' : isJackpot || totalMult > 1 ? 'great' : 'good',
         uid: swingUid,
       };
 
+      const nextScore = Math.max(0, prev.score + deltaPts);
+      const bestField = isHard ? 'whackHardBest' : 'whackBest';
+      const rivalTarget = plantDataRef.current?.[bestField]?.[partnerRole] || 0;
+      const justOvertook = rivalTarget > 0 && !prev.overtookRival && nextScore > rivalTarget;
+      if (justOvertook) {
+        playWhackHitSound('jackpot', 10);
+        setTimeout(() => {
+          setWhackState((p) => (p.active ? { ...p, showOvertakeBanner: false } : p));
+        }, 2200);
+      }
+
       return {
         ...prev,
-        score: Math.max(0, prev.score + deltaPts),
+        active: outOfLives ? false : prev.active,
+        endedNaturally: outOfLives ? true : prev.endedNaturally,
+        endReason: outOfLives ? 'hearts' : prev.endReason,
+        lives: nextLives,
+        furyUntil: nextFuryUntil,
+        isFuryActive: Boolean(nextFuryUntil && now < nextFuryUntil) && !outOfLives,
+        overtookRival: prev.overtookRival || justOvertook,
+        showOvertakeBanner: prev.showOvertakeBanner || justOvertook,
+        score: nextScore,
         combo: nextCombo,
         maxCombo: Math.max(prev.maxCombo, nextCombo),
-        hits: isBomb ? prev.hits : prev.hits + 1,
+        hits: isHazard ? prev.hits : prev.hits + 1,
         timeLeft: item.bonusTime ? prev.timeLeft + item.bonusTime : prev.timeLeft,
-        cells: nextCells,
+        cells: outOfLives ? Array(9).fill(null) : nextCells,
         hitFeedback: nextFeedback,
-        malletHole: { idx, uid: swingUid },
+        malletHole: outOfLives ? null : { idx, uid: swingUid },
       };
     });
 
@@ -2102,6 +3093,176 @@ export default function LovePlant() {
     });
   };
 
+  // ================= 6. Ô ĂN QUAN 3D (DÂN GIAN PVP MỜI ĐỐI PHƯƠNG) =================
+  const oaqGame = plantData.oanquanGame || createDefaultOAnQuanState();
+  const oaqRewardsToday = plantData.dailyOAnQuanRewards?.[todayStr] || 0;
+  const isOaqInviteForMe = oaqGame.status === 'invited' && oaqGame.guest === myRole;
+  const isMyOaqTurn = oaqGame.status === 'playing' && oaqGame.turn === myRole;
+
+  useEffect(() => {
+    if (isOaqInviteForMe && oaqGame.matchId && lastNotifiedOaqInviteRef.current !== oaqGame.matchId) {
+      lastNotifiedOaqInviteRef.current = oaqGame.matchId;
+      playNotificationChime();
+      sendLocalNotification({
+        title: `♟️ ${oaqGame.hostName} mời bạn đấu Ô Ăn Quan 3D!`,
+        body: 'Vào Vườn Đào chấp nhận lời mời để bắt đầu ván cờ ngay 💕',
+      });
+    }
+  }, [isOaqInviteForMe, oaqGame.matchId, oaqGame.hostName]);
+
+  const handleInviteOAnQuan = async () => {
+    const latest = plantDataRef.current;
+    const matchId = `oaq_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+    const nextState = {
+      ...createDefaultOAnQuanState(),
+      status: 'invited',
+      matchId,
+      host: myRole,
+      hostName: myDisplayName,
+      guest: partnerRole,
+      turn: myRole,
+      invitedAt: Date.now(),
+      updatedAt: Date.now(),
+    };
+    setOaqSelectedCell(null);
+    await saveAndSync({
+      ...latest,
+      oanquanGame: nextState,
+      lastLog: `♟️ ${myDisplayName} đã gửi lời mời đấu Ô Ăn Quan 3D tới ${partnerName}!`,
+    });
+  };
+
+  const handleRespondOAnQuanInvite = async (accept) => {
+    const latest = plantDataRef.current;
+    const cur = latest.oanquanGame || createDefaultOAnQuanState();
+    if (cur.status !== 'invited') return;
+
+    if (!accept) {
+      setOaqSelectedCell(null);
+      await saveAndSync({
+        ...latest,
+        oanquanGame: createDefaultOAnQuanState(),
+        lastLog: `♟️ ${myDisplayName} tạm hoãn lời mời Ô Ăn Quan 3D.`,
+      });
+      return;
+    }
+
+    playNotificationChime();
+    setOaqSelectedCell(null);
+    setEarnTab('oanquan');
+    setGameModalOpen(true);
+
+    await saveAndSync({
+      ...latest,
+      oanquanGame: {
+        ...cur,
+        status: 'playing',
+        board: createInitialOAnQuanBoard(),
+        scores: {
+          boy: { quan: 0, dan: 0, debt: 0 },
+          girl: { quan: 0, dan: 0, debt: 0 },
+        },
+        turn: cur.host || 'boy',
+        moveCount: 0,
+        lastMove: null,
+        winner: null,
+        finalTotals: null,
+        rewardGranted: false,
+        updatedAt: Date.now(),
+      },
+      lastLog: `♟️ ${myDisplayName} đã nhận lời thách đấu Ô Ăn Quan 3D! Ván cờ bắt đầu!`,
+    });
+  };
+
+  const handleExitOAnQuan = async () => {
+    setOaqSelectedCell(null);
+    await saveAndSync({
+      ...plantDataRef.current,
+      oanquanGame: createDefaultOAnQuanState(),
+    });
+  };
+
+  const handleMakeOAnQuanMove = async (cellIdx, step) => {
+    const latest = plantDataRef.current;
+    const cur = latest.oanquanGame;
+    if (!cur || cur.status !== 'playing' || cur.turn !== myRole) return;
+
+    const boardBefore = cur.board.map((c) => ({ ...c }));
+    const res = simulateOAnQuanMove(cur.board, cur.scores, myRole, cellIdx, step);
+    if (!res.valid) return;
+
+    setOaqSelectedCell(null);
+    const moveId = `m_${Date.now()}_${Math.random().toString(36).slice(2, 5)}`;
+
+    let nextCoins = latest.coins || 0;
+    let nextExp = latest.exp || 0;
+    let nextDailyOaq = latest.dailyOAnQuanRewards || {};
+    let rewardGranted = false;
+
+    if (res.gameOver) {
+      const canReward = (nextDailyOaq?.[todayStr] || 0) < 3;
+      if (canReward) {
+        const addCoins = res.winner === 'draw' ? 18 : 26;
+        const addExp = applyDecorExpBonus(18, latest.placedDecor);
+        nextCoins += addCoins;
+        nextExp += addExp;
+        nextDailyOaq = { ...nextDailyOaq, [todayStr]: (nextDailyOaq?.[todayStr] || 0) + 1 };
+        rewardGranted = true;
+      }
+      triggerGardenFireworks(4);
+      confetti({
+        particleCount: 55,
+        spread: 75,
+        origin: { y: 0.6 },
+        colors: ['#dc2626', '#facc15', '#fb7185'],
+      });
+    }
+
+    const winLabel =
+      res.winner === 'boy'
+        ? boyName
+        : res.winner === 'girl'
+        ? girlName
+        : 'Hòa nhau';
+
+    await saveAndSync({
+      ...latest,
+      exp: nextExp,
+      level: getStageInfo(nextExp).level,
+      coins: nextCoins,
+      dailyOAnQuanRewards: nextDailyOaq,
+      oanquanGame: {
+        ...cur,
+        status: res.gameOver ? 'finished' : 'playing',
+        board: res.board,
+        scores: res.scores,
+        turn: res.nextTurn,
+        moveCount: (cur.moveCount || 0) + 1,
+        lastMove: {
+          moveId,
+          by: myRole,
+          byName: myDisplayName,
+          cell: cellIdx,
+          step,
+          gainedQuan: res.gainedQuan,
+          gainedDan: res.gainedDan,
+          gainedPoints: res.gainedPoints,
+          boardBefore,
+          trace: res.trace,
+        },
+        winner: res.winner,
+        finalTotals: res.finalTotals,
+        rewardGranted,
+        updatedAt: Date.now(),
+      },
+      lastLog: res.gameOver
+        ? `🏆 Ô Ăn Quan 3D kết thúc: ${winLabel} thắng (${res.finalTotals.boy} - ${res.finalTotals.girl})${rewardGranted ? ' (+Xu & EXP!)' : ''}`
+        : res.gainedPoints > 0
+        ? `♟️ ${myDisplayName} ăn +${res.gainedPoints}đ ở Ô Ăn Quan 3D!`
+        : `♟️ ${myDisplayName} vừa rải quân, tới lượt ${res.nextTurn === 'boy' ? boyName : girlName}!`,
+    });
+  };
+
   const todayCoop = plantData.coopChallenges?.[todayStr] || {};
   const handleClaimAutoCoop = async (id, title, isReady, coins, exp, limitAdd) => {
     const latest = plantDataRef.current;
@@ -2153,18 +3314,47 @@ export default function LovePlant() {
   const totalPlacedDecorCount = Object.values(plantData.placedDecor || {}).reduce((a, b) => a + (b || 0), 0);
   const currentPot = POT_STYLES.find((p) => p.id === (plantData.potStyle || 'clay')) || POT_STYLES[0];
 
-  return (
-    <div className="py-4 max-w-2xl mx-auto space-y-6 text-center animate-in fade-in">
-      {/* Header */}
-      <div className="space-y-1">
-        <h2 className="font-serif font-bold text-2xl sm:text-3xl text-slate-800">
-          Vườn Đào Đôi Ta 3D 🌸
-        </h2>
-      </div>
+  const careStreakCount = plantData.careStreak?.count || 0;
+  const todayQuestState = plantData.dailyQuests?.[todayStr] || {};
+  const dailyQuestItems = [
+    {
+      id: 'balanced',
+      label: 'Vườn cân bằng (x1.5 EXP)',
+      ready: isGardenBalancedReady || isHealthyBoost,
+      claimed: Boolean(todayQuestState.claimed?.balanced),
+      coins: 12,
+      exp: 15,
+    },
+    {
+      id: 'clean',
+      label: 'Dọn sạch sâu hoặc sương 1 lần',
+      ready: Boolean(todayQuestState.cleanedHazard),
+      claimed: Boolean(todayQuestState.claimed?.clean),
+      coins: 10,
+      exp: 12,
+    },
+    {
+      id: 'play',
+      label: 'Hoàn thành 1 ván mini-game đôi',
+      ready:
+        (plantData.dailyMemoryRewards?.[todayStr] || 0) +
+          (plantData.dailyQuizRewards?.[todayStr] || 0) +
+          (plantData.dailyWhackRewards?.[todayStr] || 0) +
+          (plantData.dailyCodeRewards?.[todayStr] || 0) +
+          (plantData.dailyOAnQuanRewards?.[todayStr] || 0) >=
+        1,
+      claimed: Boolean(todayQuestState.claimed?.play),
+      coins: 15,
+      exp: 18,
+    },
+  ];
+  const claimableQuestCount = dailyQuestItems.filter((q) => q.ready && !q.claimed).length;
 
-      {/* KHU VỰC VƯỜN ĐÀO 3D + PHÁO HOA */}
+  return (
+    <div className="flex-1 h-full min-h-0 max-w-2xl w-full mx-auto flex flex-col overflow-hidden text-center animate-in fade-in">
+      {/* KHUNG VƯỜN ĐÀO 3D ZIN MÀN HÌNH (100% FIT VIEWPORT - KHÔNG KÉO SCROLL) */}
       <div
-        className={`rounded-[2rem] p-4 sm:p-7 border-2 border-b-[6px] shadow-[0_22px_50px_-12px_rgba(225,29,72,0.28)] bg-gradient-to-b ${currentBackdrop.containerClass} relative overflow-hidden transition-colors duration-500 ${
+        className={`flex-1 min-h-0 flex flex-col rounded-[1.5rem] sm:rounded-[2rem] p-2.5 sm:p-4 border-2 border-b-[5px] shadow-[0_22px_50px_-12px_rgba(225,29,72,0.28)] bg-gradient-to-b ${currentBackdrop.containerClass} relative overflow-hidden transition-colors duration-500 ${
           currentBackdrop.darkText ? 'border-amber-400/60 text-amber-50' : 'border-rose-200/95'
         }`}
       >
@@ -2173,83 +3363,122 @@ export default function LovePlant() {
           className="absolute inset-0 w-full h-full pointer-events-none z-20"
         />
 
-        {/* Top Bar 3D Pills */}
-        <div className="relative z-10 flex flex-wrap items-center justify-between gap-2 mb-3">
-          <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-white/95 border border-b-2 border-rose-200 text-rose-700 text-xs font-bold shadow-sm">
-            <span>🌸 Cấp {stageInfo.level}/10</span>
-            <span className="hidden sm:inline">• {stageInfo.title}</span>
+        {/* Top Bar 3D Pills gọn trong 1 hàng */}
+        <div className="relative z-10 shrink-0 flex items-center justify-between gap-1.5 mb-1.5">
+          <div className="flex items-center gap-1 min-w-0">
+            <div className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-white/95 border border-b-2 border-rose-200 text-rose-700 text-[11px] sm:text-xs font-bold shadow-sm truncate">
+              <span>🌸 Cấp {stageInfo.level}/10</span>
+              <span className="hidden sm:inline truncate">• {stageInfo.title}</span>
+            </div>
+            <span
+              className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-orange-50/95 text-orange-700 border border-b-2 border-orange-200 shadow-xs shrink-0"
+              title="Chuỗi ngày chăm cây liên tiếp (thưởng ở mốc 3, 7, 14, 27 ngày)"
+            >
+              🔥 {careStreakCount}d
+            </span>
+            <span className="hidden xs:inline-flex text-[10px] font-bold px-2 py-0.5 rounded-full bg-red-50/95 text-red-700 border border-b-2 border-red-200 shadow-xs shrink-0">
+              {stageInfo.isTet27Reached ? '🎆 27 Tết!' : `⏳ ${stageInfo.daysToTet27}N`}
+            </span>
           </div>
 
-          <div className="flex items-center gap-1.5">
-            <span className="text-[10px] font-bold px-2.5 py-1 rounded-full bg-red-50/95 text-red-700 border border-b-2 border-red-200 shadow-xs">
-              {stageInfo.isTet27Reached ? '🎆 27 Tết!' : `⏳ ${stageInfo.daysToTet27} ngày`}
-            </span>
-
-            <div className="inline-flex items-center gap-1 px-3 py-1 rounded-full bg-gradient-to-b from-amber-100 to-amber-200 border border-b-2 border-amber-400 text-amber-900 text-xs font-bold shadow-sm">
+          <div className="flex items-center gap-1 shrink-0">
+            {isShieldActive && (
+              <span className="bg-emerald-600 text-white text-[10px] px-1.5 py-0.5 rounded-full font-bold shadow-xs" title="Khiên bảo vệ đang bật">
+                🛡️
+              </span>
+            )}
+            {decorExpBonusPct > 0 && (
+              <span className="bg-amber-500 text-white text-[10px] px-1.5 py-0.5 rounded-full font-bold shadow-xs">
+                +{decorExpBonusPct}%
+              </span>
+            )}
+            {isCoopSynergy && (
+              <span className="bg-pink-600 text-white text-[10px] px-1.5 py-0.5 rounded-full font-bold shadow-xs" title="Cả hai cùng chăm hôm nay">
+                💕 +25%
+              </span>
+            )}
+            <div className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-gradient-to-b from-amber-100 to-amber-200 border border-b-2 border-amber-400 text-amber-900 text-[11px] sm:text-xs font-bold shadow-sm">
               <span>🪙 {plantData.coins || 0}</span>
             </div>
           </div>
         </div>
 
-        {/* Badge trạng thái ngắn gọn */}
-        <div className="relative z-10 mb-2 flex items-center justify-between gap-1.5 flex-wrap">
-          <span
-            className={`px-2.5 py-1 rounded-full text-[11px] font-bold border shadow-2xs ${
-              smartAdvice.tone === 'urgent'
-                ? 'bg-amber-50 border-amber-300 text-amber-900'
-                : smartAdvice.tone === 'warn'
-                ? 'bg-rose-50 border-rose-300 text-rose-800'
-                : smartAdvice.tone === 'optimal'
-                ? 'bg-emerald-50 border-emerald-300 text-emerald-800'
-                : 'bg-white/95 border-rose-200 text-slate-700'
-            }`}
-          >
-            {smartAdvice.tone === 'optimal'
-              ? '✨ Cân bằng x1.5 EXP'
-              : smartAdvice.recommended === 'water'
-              ? '💧 Cần tưới nước'
-              : smartAdvice.recommended === 'sun'
-              ? '☀️ Cần tắm nắng'
-              : '✨ Cần bón phân'}
-          </span>
-          <div className="flex items-center gap-1 shrink-0 flex-wrap justify-end">
-            {isShieldActive && (
-              <span className="bg-emerald-600 text-white text-[10px] px-2 py-0.5 rounded-full font-bold shadow-xs">
-                🛡️ Bảo vệ
-              </span>
-            )}
-            {decorExpBonusPct > 0 ? (
-              <span className="bg-amber-500 text-white text-[10px] px-2 py-0.5 rounded-full font-bold shadow-xs">
-                ✨ +{decorExpBonusPct}% EXP
-              </span>
-            ) : totalOwnedDecorCount > 0 ? (
-              <span className="bg-slate-200 text-slate-700 text-[10px] px-2 py-0.5 rounded-full font-bold">
-                📦 +0% EXP
-              </span>
-            ) : null}
-            {isCoopSynergy && (
-              <span className="bg-pink-600 text-white text-[10px] px-2 py-0.5 rounded-full font-bold shadow-xs">
-                💕 +25% EXP
-              </span>
-            )}
-          </div>
-        </div>
-
-        {floatingPop && (
-          <div className="relative z-30 mb-1 inline-block px-3.5 py-1 rounded-full bg-gradient-to-r from-red-600 to-rose-500 text-white text-xs font-bold shadow-lg border border-rose-200 animate-bounce">
-            {floatingPop}
-          </div>
-        )}
-
-        {/* Sân khấu WebGL Three.js 3D */}
+        {/* Sân khấu WebGL Three.js 3D co giãn vừa khít chiều cao còn lại */}
         <div
-          className={`relative rounded-3xl border overflow-hidden mb-2 ${
+          className={`relative flex-1 min-h-[160px] rounded-2xl sm:rounded-3xl border overflow-hidden ${
             currentBackdrop.darkText
               ? 'bg-gradient-to-b from-[#1a040e]/75 via-[#2a0717]/60 to-[#120309]/85 border-amber-400/30 shadow-inner'
               : 'bg-gradient-to-b from-rose-100/40 via-white/35 to-amber-100/50 border-white/80 shadow-[inset_0_2px_18px_rgba(244,63,94,0.08)]'
           }`}
         >
+          {/* Nhãn trạng thái nổi gọn góc trái sân khấu */}
+          <div className="pointer-events-none absolute top-2 left-2.5 z-30 flex flex-wrap items-center gap-1">
+            <span
+              className={`px-2 py-0.5 rounded-full text-[10px] font-bold border shadow-2xs backdrop-blur-xs ${
+                smartAdvice.tone === 'urgent'
+                  ? 'bg-amber-50/95 border-amber-300 text-amber-900'
+                  : smartAdvice.tone === 'warn'
+                  ? 'bg-rose-50/95 border-rose-300 text-rose-800'
+                  : smartAdvice.tone === 'optimal'
+                  ? 'bg-emerald-50/95 border-emerald-300 text-emerald-800'
+                  : 'bg-white/90 border-rose-200 text-slate-700'
+              }`}
+            >
+              {smartAdvice.tone === 'optimal'
+                ? '✨ Cân bằng x1.5 EXP'
+                : smartAdvice.recommended === 'water'
+                ? '💧 Cần tưới nước'
+                : smartAdvice.recommended === 'sun'
+                ? '☀️ Cần tắm nắng'
+                : '✨ Cần bón phân'}
+            </span>
+            {stageInfo.waitingForTet27 && (
+              <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-rose-600/90 text-white shadow-2xs">
+                🌷 Đợi 27 Tết bung hoa
+              </span>
+            )}
+          </div>
+
+          {floatingPop && (
+            <div className="pointer-events-none absolute top-9 inset-x-0 z-30 flex justify-center">
+              <span className="px-3 py-1 rounded-full bg-gradient-to-r from-red-600 to-rose-500 text-white text-[11px] font-bold shadow-lg border border-rose-200 animate-bounce">
+                {floatingPop}
+              </span>
+            </div>
+          )}
+
+          {/* Banner mời chơi Ô Ăn Quan 3D realtime ngay trên Vườn Đào */}
+          {isOaqInviteForMe && (
+            <div className="absolute bottom-8 inset-x-2.5 sm:inset-x-6 z-30 flex items-center justify-between gap-2 px-3 py-2 rounded-2xl bg-gradient-to-r from-amber-900/95 via-red-900/95 to-amber-900/95 border-2 border-amber-300 text-amber-50 shadow-2xl animate-in zoom-in-95">
+              <div className="text-left min-w-0">
+                <div className="text-[11px] sm:text-xs font-bold text-amber-200 truncate">
+                  ♟️ {oaqGame.hostName} mời bạn đấu Ô Ăn Quan 3D!
+                </div>
+                <div className="text-[10px] text-amber-100/80">
+                  Bấm chấp nhận để vào bàn gỗ 3D ngay
+                </div>
+              </div>
+              <div className="flex items-center gap-1.5 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => handleRespondOAnQuanInvite(false)}
+                  className="px-2 py-1 rounded-full bg-white/15 hover:bg-white/25 text-[10px] font-bold cursor-pointer"
+                >
+                  Từ chối
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleRespondOAnQuanInvite(true)}
+                  className="px-3 py-1 rounded-full bg-gradient-to-r from-amber-400 to-yellow-300 text-red-950 text-[11px] font-extrabold shadow cursor-pointer hover:scale-105 transition"
+                >
+                  Chấp nhận ⚔️
+                </button>
+              </div>
+            </div>
+          )}
+
           <PeachTree3DScene
+            fillParent
             level={stageInfo.level}
             pot={currentPot}
             placedDecor={plantData.placedDecor}
@@ -2260,80 +3489,61 @@ export default function LovePlant() {
             pestSecondsLeft={pestSecondsLeft}
             dewSecondsLeft={dewSecondsLeft}
             coupleMonogram={coupleMonogram}
+            treeWishes={plantData.treeWishes || []}
             onTreeClick={handleTreeTap}
             onCollectBonus={handleCollectBonus}
+            onWishClick={(w) => setViewingWish(w)}
+            onCaptureSnapshot={(dataUrl) => setCapturedTreeImg(dataUrl)}
           />
         </div>
 
-        <p className={`relative z-10 text-[11px] mt-1 font-semibold ${currentBackdrop.darkText ? 'text-amber-200' : 'text-rose-700'}`}>
-          {stageInfo.waitingForTet27 ? '🌷 Đợi 27 Tết (03/02/2027) bung hoa!' : stageInfo.title}
-        </p>
-
-        {/* Thanh EXP nổi khối 3D */}
-        <div className="relative z-10 max-w-md mx-auto mt-3 space-y-1">
-          <div className={`flex justify-between text-xs font-semibold ${currentBackdrop.darkText ? 'text-amber-100' : 'text-slate-600'}`}>
-            <span className="flex items-center gap-1">
-              <Heart className="w-3.5 h-3.5 text-rose-500 fill-rose-500" />
-              <span>{boyName} &amp; {girlName}</span>
+        {/* Thanh EXP + 3 Chỉ số gọn trong 1 cụm */}
+        <div className="relative z-10 shrink-0 mt-1.5 space-y-1">
+          <div className={`flex justify-between text-[11px] font-semibold px-0.5 ${currentBackdrop.darkText ? 'text-amber-100' : 'text-slate-600'}`}>
+            <span className="flex items-center gap-1 truncate">
+              <Heart className="w-3 h-3 text-rose-500 fill-rose-500 shrink-0" />
+              <span className="truncate">{boyName} &amp; {girlName}</span>
             </span>
-            <span className={currentBackdrop.darkText ? 'text-amber-300 font-bold' : 'text-rose-600 font-bold'}>
-              {plantData.exp || 0} {stageInfo.level < 10 ? `/ ${stageInfo.nextExp} EXP` : 'EXP (Đỉnh Cao ✨)'}
+            <span className={currentBackdrop.darkText ? 'text-amber-300 font-bold shrink-0' : 'text-rose-600 font-bold shrink-0'}>
+              {plantData.exp || 0} {stageInfo.level < 10 ? `/ ${stageInfo.nextExp} EXP` : 'EXP ✨'}
             </span>
           </div>
-          <div className="w-full h-3.5 bg-rose-100/80 rounded-full overflow-hidden border border-rose-200 shadow-inner p-0.5">
+          <div className="w-full h-2.5 bg-rose-100/80 rounded-full overflow-hidden border border-rose-200 shadow-inner p-0.5">
             <div
               className="h-full bg-gradient-to-r from-rose-500 via-pink-500 to-amber-400 rounded-full transition-all duration-700 shadow-xs"
               style={{ width: `${stageInfo.progress}%` }}
             />
           </div>
+
+          <div className="grid grid-cols-3 gap-1.5 pt-0.5">
+            {[
+              { label: 'Ẩm', full: 'Độ ẩm', val: currentStats.water, icon: '💧', bar: currentStats.water >= 88 ? 'bg-blue-600' : 'bg-sky-400' },
+              { label: 'Nắng', full: 'Nắng', val: currentStats.sun, icon: '☀️', bar: 'bg-amber-400' },
+              { label: 'Phân', full: 'Dinh dưỡng', val: currentStats.nutrient, icon: '✨', bar: 'bg-emerald-400' },
+            ].map((st) => (
+              <div key={st.label} className="bg-white/95 rounded-xl px-2 py-1 border border-b-2 border-rose-200 text-left space-y-0.5 shadow-2xs">
+                <div className="flex items-center justify-between text-[10px] font-bold text-slate-700">
+                  <span>
+                    {st.icon} <span className="sm:hidden">{st.label}</span>
+                    <span className="hidden sm:inline">{st.full}</span>
+                  </span>
+                  <span>{st.val}%</span>
+                </div>
+                <div className="w-full h-1.5 bg-slate-100 rounded-full overflow-hidden">
+                  <div className={`h-full ${st.bar} rounded-full transition-all duration-500`} style={{ width: `${st.val}%` }} />
+                </div>
+              </div>
+            ))}
+          </div>
         </div>
 
-        {/* 3 Thanh Chỉ Số 3D */}
-        <div className="relative z-10 grid grid-cols-3 gap-2.5 max-w-md mx-auto mt-4">
+        {/* 4 Nút Chăm Sóc nhanh 1 hàng */}
+        <div className="relative z-10 shrink-0 grid grid-cols-4 gap-1.5 mt-1.5">
           {[
-            { label: 'Độ ẩm', val: currentStats.water, icon: '💧', bar: currentStats.water >= 88 ? 'bg-blue-600' : 'bg-sky-400' },
-            { label: 'Ánh nắng', val: currentStats.sun, icon: '☀️', bar: 'bg-amber-400' },
-            { label: 'Dinh dưỡng', val: currentStats.nutrient, icon: '✨', bar: 'bg-emerald-400' },
-          ].map((st) => (
-            <div key={st.label} className="bg-white/95 rounded-2xl p-2.5 border border-b-3 border-rose-200 text-left space-y-1 shadow-xs">
-              <div className="flex items-center justify-between text-[10px] font-bold text-slate-700">
-                <span>{st.icon} {st.label}</span>
-                <span>{st.val}%</span>
-              </div>
-              <div className="w-full h-2 bg-slate-100 rounded-full overflow-hidden shadow-inner">
-                <div className={`h-full ${st.bar} rounded-full transition-all duration-500`} style={{ width: `${st.val}%` }} />
-              </div>
-            </div>
-          ))}
-        </div>
-
-        {/* 4 Nút Chăm Sóc dạng phím nổi 3D */}
-        <div className="relative z-10 grid grid-cols-2 sm:grid-cols-4 gap-2.5 mt-4">
-          {[
-            {
-              key: 'water',
-              label: 'Tưới Nước',
-              icon: Droplets,
-              sub: currentStats.water >= 88 ? 'Đất ẩm!' : currentStats.water < 45 ? '+30% EXP' : '+6 EXP',
-            },
-            {
-              key: 'sun',
-              label: 'Tắm Nắng',
-              icon: Sun,
-              sub: currentStats.sun < 45 ? '+30% EXP' : '+6 EXP',
-            },
-            {
-              key: 'nutrient',
-              label: 'Bón Phân',
-              icon: Sparkles,
-              sub: currentStats.nutrient < 45 ? '+30% EXP' : '+8 EXP',
-            },
-            {
-              key: 'music',
-              label: 'Nghe Nhạc',
-              icon: Music,
-              sub: '+7 EXP',
-            },
+            { key: 'water', label: 'Tưới', full: 'Tưới Nước', icon: Droplets },
+            { key: 'sun', label: 'Nắng', full: 'Tắm Nắng', icon: Sun },
+            { key: 'nutrient', label: 'Bón', full: 'Bón Phân', icon: Sparkles },
+            { key: 'music', label: 'Nhạc', full: 'Nghe Nhạc', icon: Music },
           ].map((act) => {
             const Icon = act.icon;
             const used = myDaily[act.key] || 0;
@@ -2348,100 +3558,364 @@ export default function LovePlant() {
                 type="button"
                 onClick={() => handleCareAction(act.key)}
                 disabled={disabled}
-                className={`relative p-2.5 rounded-2xl text-xs font-bold border transition flex flex-col items-center gap-1 ${
+                className={`relative py-1.5 px-1 rounded-xl text-[11px] font-bold border transition flex flex-col items-center justify-center gap-0.5 ${
                   disabled
                     ? 'bg-slate-100 text-slate-400 border-slate-200 border-b-2 cursor-not-allowed'
                     : isRec
-                    ? 'bg-gradient-to-b from-amber-50 to-rose-50 text-red-700 border-amber-400 border-b-4 ring-2 ring-amber-200 cursor-pointer hover:-translate-y-0.5 active:border-b active:translate-y-0.5 shadow-sm'
-                    : 'bg-white/95 hover:bg-rose-50 text-slate-700 border-rose-200 border-b-4 cursor-pointer hover:-translate-y-0.5 active:border-b active:translate-y-0.5 shadow-sm'
+                    ? 'bg-gradient-to-b from-amber-50 to-rose-50 text-red-700 border-amber-400 border-b-3 ring-1 ring-amber-200 cursor-pointer active:translate-y-0.5 shadow-xs'
+                    : 'bg-white/95 hover:bg-rose-50 text-slate-700 border-rose-200 border-b-3 cursor-pointer active:translate-y-0.5 shadow-xs'
                 }`}
               >
                 {isRec && (
-                  <span className="absolute -top-2 right-1.5 text-[9px] bg-red-600 text-white px-1.5 py-0.2 rounded-full">
-                    Gợi ý
-                  </span>
+                  <span className="absolute -top-1.5 right-1 w-2 h-2 rounded-full bg-red-600 ring-2 ring-white" title="Gợi ý chăm sóc" />
                 )}
                 {bonusAmt > 0 && (
-                  <span className="absolute -top-2 left-1.5 text-[9px] bg-emerald-600 text-white px-1.5 py-0.2 rounded-full">
-                    +{bonusAmt} lượt
+                  <span className="absolute -top-1.5 left-1 text-[8px] bg-emerald-600 text-white px-1 rounded-full">
+                    +{bonusAmt}
                   </span>
                 )}
-                <Icon className="w-4 h-4 text-rose-500" />
-                <span>{act.label}</span>
-                <span className="text-[10px] font-normal">
-                  ({used}/{limit}) {act.sub}
+                <div className="flex items-center gap-1">
+                  <Icon className="w-3.5 h-3.5 text-rose-500 shrink-0" />
+                  <span className="sm:hidden">{act.label}</span>
+                  <span className="hidden sm:inline">{act.full}</span>
+                </div>
+                <span className="text-[9px] font-semibold opacity-75">
+                  {used}/{limit}
                 </span>
               </button>
             );
           })}
         </div>
 
-        {/* Thanh điều khiển */}
-        <div className="relative z-10 mt-4 pt-3 border-t border-rose-200/50 flex flex-wrap items-center justify-between gap-2 text-xs">
-          <span className={`text-[11px] truncate max-w-[230px] ${currentBackdrop.darkText ? 'text-amber-100/80' : 'text-slate-500'}`}>
-            {plantData.lastLog || '🛍️ Chơi game kiếm Xu để đi Shopping trang trí đào nhé!'}
-          </span>
+        {/* Thanh Dock Mở Box Thao Tác & Mini-Game */}
+        <div className="relative z-10 shrink-0 mt-1.5 pt-1.5 border-t border-rose-200/50 flex items-center justify-between gap-1 overflow-x-auto no-scrollbar pr-11 sm:pr-0">
+          <button
+            type="button"
+            onClick={() => triggerGardenFireworks(stageInfo.level >= 8 ? 6 : 3)}
+            disabled={isFireworkBursting}
+            className="px-2.5 py-1.5 rounded-full bg-gradient-to-r from-rose-600 to-red-600 text-white font-bold text-[11px] shadow flex items-center gap-1 shrink-0 hover:scale-105 transition cursor-pointer disabled:opacity-60"
+          >
+            <Flame className="w-3.5 h-3.5 text-yellow-300" />
+            <span>Pháo</span>
+          </button>
 
-          <div className="flex flex-wrap items-center gap-1.5">
-            <button
-              type="button"
-              onClick={() => triggerGardenFireworks(stageInfo.level >= 8 ? 6 : 3)}
-              disabled={isFireworkBursting}
-              className="px-3 py-1.5 rounded-full bg-gradient-to-r from-rose-600 to-red-600 text-white font-semibold text-xs shadow flex items-center gap-1 hover:scale-105 transition cursor-pointer disabled:opacity-60"
-            >
-              <Flame className="w-3.5 h-3.5 text-yellow-300" />
-              <span>Pháo Hoa 🎆</span>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setMarketPanel(marketPanel === 'shop' ? null : 'shop')}
-              className={`px-3 py-1.5 rounded-full text-xs font-semibold shadow flex items-center gap-1 transition cursor-pointer ${
-                marketPanel === 'shop' || marketPanel === 'cart'
-                  ? 'bg-amber-600 text-white ring-2 ring-amber-200'
-                  : 'bg-gradient-to-r from-amber-500 to-orange-500 text-white hover:scale-105'
-              }`}
-            >
-              <ShoppingBag className="w-3.5 h-3.5" />
-              <span>Siêu Thị {cartItemCount > 0 ? `(${cartItemCount})` : ''}</span>
-            </button>
-
-            {cartItemCount > 0 && (
-              <button
-                type="button"
-                onClick={() => setMarketPanel('cart')}
-                className="px-2.5 py-1.5 rounded-full text-xs font-bold bg-red-600 text-white shadow flex items-center gap-1 hover:scale-105 transition cursor-pointer"
-              >
-                <ShoppingCart className="w-3.5 h-3.5" />
-                <span>Giỏ ({cartItemCount})</span>
-              </button>
+          <button
+            type="button"
+            onClick={() => {
+              setEarnTab(isOaqInviteForMe || oaqGame.status === 'playing' ? 'oanquan' : null);
+              setGameModalOpen(true);
+            }}
+            className="relative px-2.5 sm:px-3 py-1.5 rounded-full bg-gradient-to-r from-red-600 to-rose-500 text-white font-bold text-[11px] shadow flex items-center gap-1 shrink-0 hover:scale-105 transition cursor-pointer"
+          >
+            <Gamepad2 className="w-3.5 h-3.5 text-amber-200" />
+            <span>Mini-Game</span>
+            {isOaqInviteForMe && (
+              <span className="px-1.5 py-0.2 rounded-full bg-amber-300 text-red-950 text-[9px] font-extrabold animate-bounce">
+                Mời!
+              </span>
             )}
+          </button>
 
+          <button
+            type="button"
+            onClick={() => setMarketPanel(marketPanel === 'shop' ? null : 'shop')}
+            className="px-2.5 sm:px-3 py-1.5 rounded-full text-[11px] font-bold shadow flex items-center gap-1 shrink-0 bg-gradient-to-r from-amber-500 to-orange-500 text-white hover:scale-105 transition cursor-pointer"
+          >
+            <ShoppingBag className="w-3.5 h-3.5" />
+            <span>Siêu Thị{cartItemCount > 0 ? ` (${cartItemCount})` : ''}</span>
+          </button>
+
+          {cartItemCount > 0 && (
             <button
               type="button"
-              onClick={() => setMarketPanel(marketPanel === 'bag' ? null : 'bag')}
-              className={`px-3 py-1.5 rounded-full text-xs font-semibold border transition flex items-center gap-1 cursor-pointer ${
-                marketPanel === 'bag'
-                  ? 'bg-rose-600 text-white border-rose-600 shadow'
-                  : 'bg-white text-rose-700 border-rose-200 hover:bg-rose-50'
-              }`}
+              onClick={() => setMarketPanel('cart')}
+              className="px-2 py-1.5 rounded-full text-[11px] font-bold bg-red-600 text-white shadow flex items-center gap-1 shrink-0 hover:scale-105 transition cursor-pointer"
             >
-              <Package className="w-3.5 h-3.5" />
-              <span>Kho ({totalPlacedDecorCount}/{totalOwnedDecorCount})</span>
+              <ShoppingCart className="w-3.5 h-3.5" />
+              <span>{cartItemCount}</span>
             </button>
+          )}
 
-            <button
-              type="button"
-              onClick={handleResetPlant}
-              className="px-2.5 py-1.5 rounded-full text-[11px] font-medium bg-white/80 text-slate-500 hover:text-red-600 hover:bg-rose-50 border border-rose-200/70 transition flex items-center gap-1 cursor-pointer"
-              title="Reset toàn bộ cây, đồ & Xu về 0 để chơi lại từ đầu"
-            >
-              <RotateCcw className="w-3 h-3" />
-              <span>Reset</span>
-            </button>
-          </div>
+          <button
+            type="button"
+            onClick={() => setMarketPanel(marketPanel === 'bag' ? null : 'bag')}
+            className="px-2.5 py-1.5 rounded-full text-[11px] font-bold border bg-white/95 text-rose-700 border-rose-200 hover:bg-rose-50 transition flex items-center gap-1 shrink-0 cursor-pointer"
+          >
+            <Package className="w-3.5 h-3.5" />
+            <span>Kho ({totalPlacedDecorCount}/{totalOwnedDecorCount})</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setShowGardenExtras('quests')}
+            className="relative px-2.5 py-1.5 rounded-full text-[11px] font-bold border bg-white/95 text-amber-800 border-amber-200 hover:bg-amber-50 transition flex items-center gap-1 shrink-0 cursor-pointer"
+            title="Nhiệm vụ, Điều ước, Nhật ký, Nhắc đối phương & Reset"
+          >
+            <span>🎯 Tiện ích</span>
+            {claimableQuestCount > 0 && (
+              <span className="px-1.5 py-0.2 rounded-full bg-red-600 text-white text-[9px] font-extrabold">
+                {claimableQuestCount}
+              </span>
+            )}
+          </button>
         </div>
       </div>
+
+      {/* BOX TIỆN ÍCH VƯỜN ĐÀO (PORTAL: NHIỆM VỤ / ĐIỀU ƯỚC 3D / NHẬT KÝ / NHẮC / RESET) */}
+      {showGardenExtras &&
+        typeof document !== 'undefined' &&
+        createPortal(
+          <div
+            className="fixed inset-0 z-[100] flex items-end sm:items-center justify-center bg-slate-950/65 backdrop-blur-sm p-0 sm:p-4 overscroll-none"
+            onClick={() => setShowGardenExtras(false)}
+          >
+            <div
+              className="w-full max-w-lg max-h-[82dvh] bg-white rounded-t-3xl sm:rounded-3xl border-2 border-rose-200 shadow-2xl flex flex-col overflow-hidden text-left text-slate-800 animate-in zoom-in-95"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <div className="px-4 py-3 bg-gradient-to-r from-rose-50 via-white to-amber-50 border-b border-rose-200 flex items-center justify-between gap-2 shrink-0">
+                <div className="flex items-center gap-1 overflow-x-auto no-scrollbar">
+                  {[
+                    { id: 'quests', label: `🎯 Nhiệm vụ${claimableQuestCount > 0 ? ` (${claimableQuestCount})` : ''}` },
+                    { id: 'wishes', label: `🎀 Điều ước (${(plantData.treeWishes || []).length})` },
+                    { id: 'logs', label: '📜 Nhật ký' },
+                  ].map((tab) => (
+                    <button
+                      key={tab.id}
+                      type="button"
+                      onClick={() => setShowGardenExtras(tab.id)}
+                      className={`px-3 py-1.5 rounded-full text-xs font-bold whitespace-nowrap transition cursor-pointer ${
+                        showGardenExtras === tab.id
+                          ? 'bg-rose-600 text-white shadow'
+                          : 'bg-white border border-rose-200 text-slate-700 hover:bg-rose-50'
+                      }`}
+                    >
+                      {tab.label}
+                    </button>
+                  ))}
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setShowGardenExtras(false)}
+                  className="w-8 h-8 rounded-full bg-rose-100 hover:bg-rose-200 text-rose-700 flex items-center justify-center shrink-0 cursor-pointer"
+                  aria-label="Đóng hộp tiện ích"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+
+              <div className="flex-1 overflow-y-auto overscroll-contain p-4 space-y-3">
+                {showGardenExtras === 'quests' && (
+                  <div className="space-y-2.5">
+                    <div className="text-xs font-bold text-amber-800 flex items-center justify-between">
+                      <span>🎯 Nhiệm Vụ Hôm Nay</span>
+                      <span className="text-[10px] font-normal text-slate-500">Reset mỗi ngày</span>
+                    </div>
+                    {dailyQuestItems.map((q) => (
+                      <div key={q.id} className="flex items-center justify-between gap-2 text-xs p-2.5 rounded-xl bg-amber-50/60 border border-amber-200">
+                        <div>
+                          <div className="font-semibold text-slate-800">{q.label}</div>
+                          <div className="text-[10px] text-amber-700">Thưởng: +{q.coins} Xu • +{q.exp} EXP</div>
+                        </div>
+                        <button
+                          type="button"
+                          disabled={!q.ready || q.claimed}
+                          onClick={() => handleClaimDailyQuest(q.id, q.ready, q.coins, q.exp, q.label)}
+                          className={`px-3 py-1 rounded-full text-[11px] font-bold ${
+                            q.claimed
+                              ? 'bg-emerald-100 text-emerald-700 cursor-default'
+                              : q.ready
+                              ? 'bg-red-600 text-white hover:bg-red-700 cursor-pointer shadow-xs'
+                              : 'bg-slate-200 text-slate-500 cursor-not-allowed'
+                          }`}
+                        >
+                          {q.claimed ? '✓ Đã nhận' : q.ready ? 'Nhận thưởng' : 'Chưa xong'}
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                )}
+
+                {showGardenExtras === 'wishes' && (
+                  <div className="space-y-3">
+                    <form onSubmit={handleAddTreeWish} className="flex items-center gap-1.5">
+                      <input
+                        type="text"
+                        value={wishInput}
+                        onChange={(e) => setWishInput(e.target.value)}
+                        maxLength={70}
+                        placeholder="Viết điều ước treo dải lụa đỏ lên cây đào 3D..."
+                        className="flex-1 px-3 py-2 rounded-xl bg-rose-50/70 border border-rose-200 text-xs text-slate-800 focus:outline-none focus:border-rose-400"
+                      />
+                      <button
+                        type="submit"
+                        disabled={!wishInput.trim()}
+                        className="px-3.5 py-2 rounded-xl bg-rose-600 text-white text-xs font-bold disabled:opacity-45 cursor-pointer"
+                      >
+                        Treo 🎀
+                      </button>
+                    </form>
+                    {(plantData.treeWishes || []).length === 0 ? (
+                      <p className="text-xs text-slate-400 text-center py-4">Chưa có dải điều ước nào treo trên cây 3D.</p>
+                    ) : (
+                      <div className="space-y-1.5">
+                        {(plantData.treeWishes || []).map((w) => (
+                          <div key={w.id} className="flex items-center justify-between gap-2 text-xs px-3 py-2 rounded-xl bg-rose-50/60 border border-rose-100">
+                            <div className="min-w-0 truncate">
+                              <span className="font-bold text-rose-700">{w.authorName}: </span>
+                              <span className="text-slate-700">{w.text}</span>
+                            </div>
+                            <button
+                              type="button"
+                              onClick={() => handleDeleteTreeWish(w.id)}
+                              className="text-rose-400 hover:text-rose-600 shrink-0 cursor-pointer"
+                              title="Gỡ dải lụa"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                )}
+
+                {showGardenExtras === 'logs' && (
+                  <div className="space-y-2">
+                    <div className="text-xs font-bold text-slate-700">📜 Nhật Ký Vườn Đào</div>
+                    {(plantData.careLogs || []).length === 0 ? (
+                      <p className="text-xs text-slate-400 text-center py-4">Chưa có hoạt động nào.</p>
+                    ) : (
+                      (plantData.careLogs || []).map((lg) => (
+                        <div key={lg.id} className="text-xs text-slate-600 flex items-center justify-between gap-2 border-b border-slate-100 pb-1.5 last:border-0 last:pb-0">
+                          <span className="truncate">
+                            <strong className="text-rose-700">{lg.actor}</strong> {lg.text}
+                          </span>
+                          <span className="text-[10px] text-slate-400 shrink-0">{lg.time}</span>
+                        </div>
+                      ))
+                    )}
+                  </div>
+                )}
+              </div>
+
+              <div className="px-4 py-3 bg-rose-50/80 border-t border-rose-200 flex items-center justify-between gap-2 shrink-0">
+                <button
+                  type="button"
+                  onClick={handleRemindPartner}
+                  className="px-3.5 py-1.5 rounded-full text-xs font-bold bg-white hover:bg-pink-50 text-pink-700 border border-pink-200 flex items-center gap-1.5 shadow-2xs cursor-pointer"
+                >
+                  <Bell className="w-3.5 h-3.5" />
+                  <span>Nhắc {partnerName}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={handleResetPlant}
+                  className="px-3 py-1.5 rounded-full text-xs font-semibold bg-white text-slate-500 hover:text-red-600 hover:bg-rose-50 border border-rose-200 flex items-center gap-1 cursor-pointer"
+                  title="Reset toàn bộ cây, đồ & Xu về 0 để chơi lại từ đầu"
+                >
+                  <RotateCcw className="w-3.5 h-3.5" />
+                  <span>Reset vườn</span>
+                </button>
+              </div>
+            </div>
+          </div>,
+          document.body
+        )}
+
+      {/* POPUP ĐỌC DẢI LỤA ĐIỀU ƯỚC KHI CHẠM VÀO TRÊN CÂY 3D */}
+      {viewingWish &&
+        typeof document !== 'undefined' &&
+        createPortal(
+          <div
+            className="fixed inset-0 z-[110] flex items-center justify-center bg-slate-950/65 backdrop-blur-sm p-4"
+            onClick={() => setViewingWish(null)}
+          >
+            <div
+              className="w-full max-w-xs rounded-3xl bg-gradient-to-b from-red-700 to-rose-900 border-2 border-amber-300 p-5 text-center text-amber-50 shadow-2xl space-y-3"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <div className="text-3xl">🎀🧧</div>
+              <h5 className="font-serif font-bold text-amber-200 text-sm">
+                Điều Ước Trên Cành Đào
+              </h5>
+              <p className="text-sm font-serif italic text-white leading-relaxed">
+                &ldquo;{viewingWish.text}&rdquo;
+              </p>
+              <div className="text-[11px] text-amber-200/80">
+                — {viewingWish.authorName} —
+              </div>
+              <div className="flex items-center justify-center gap-2 pt-1">
+                <button
+                  type="button"
+                  onClick={() => handleDeleteTreeWish(viewingWish.id)}
+                  className="px-3 py-1 rounded-full bg-white/10 hover:bg-white/20 text-[11px] text-rose-200 cursor-pointer"
+                >
+                  Gỡ dải lụa
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setViewingWish(null)}
+                  className="px-4 py-1 rounded-full bg-amber-400 text-red-950 text-xs font-bold cursor-pointer"
+                >
+                  Đóng
+                </button>
+              </div>
+            </div>
+          </div>,
+          document.body
+        )}
+
+      {/* POPUP XEM ẢNH CHỤP CÂY ĐÀO 3D & GỬI SANG LOCKET */}
+      {capturedTreeImg &&
+        typeof document !== 'undefined' &&
+        createPortal(
+          <div
+            className="fixed inset-0 z-[110] flex items-center justify-center bg-slate-950/75 backdrop-blur-sm p-4"
+            onClick={() => setCapturedTreeImg(null)}
+          >
+            <div
+              className="w-full max-w-sm rounded-3xl bg-white border-2 border-rose-200 p-4 text-center shadow-2xl space-y-3"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <div className="flex items-center justify-between">
+                <h5 className="font-serif font-bold text-sm text-rose-700">📸 Ảnh Kỷ Niệm Cây Đào 3D</h5>
+                <button
+                  type="button"
+                  onClick={() => setCapturedTreeImg(null)}
+                  className="p-1 rounded-full text-slate-400 hover:text-slate-700 cursor-pointer"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+              <img
+                src={capturedTreeImg}
+                alt="Cây đào 3D"
+                className="w-full rounded-2xl border border-rose-200 shadow-inner"
+              />
+              <div className="grid grid-cols-2 gap-2">
+                <a
+                  href={capturedTreeImg}
+                  download={`vuon-dao-cap-${stageInfo.level}.jpg`}
+                  className="py-2 rounded-xl bg-rose-50 hover:bg-rose-100 border border-rose-200 text-rose-700 text-xs font-bold flex items-center justify-center gap-1"
+                >
+                  <Download className="w-3.5 h-3.5" />
+                  <span>Tải ảnh</span>
+                </a>
+                <button
+                  type="button"
+                  disabled={isSendingToLocket}
+                  onClick={handleSendSnapshotToLocket}
+                  className="py-2 rounded-xl bg-gradient-to-r from-rose-500 to-pink-500 text-white text-xs font-bold flex items-center justify-center gap-1 shadow cursor-pointer disabled:opacity-60"
+                >
+                  <Send className="w-3.5 h-3.5" />
+                  <span>{isSendingToLocket ? 'Đang gửi...' : 'Gửi lên Locket'}</span>
+                </button>
+              </div>
+            </div>
+          </div>,
+          document.body
+        )}
 
       {/* BOX POPUP THAO TÁC (PORTAL + KHÓA SCROLL NỀN): SIÊU THỊ, GIỎ HÀNG & KHO */}
       {marketPanel &&
@@ -2542,23 +4016,29 @@ export default function LovePlant() {
                 {marketPanel === 'shop' && (
                   <>
                     {shopCategory === 'pots' && (
-                      <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
+                      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-2.5">
                         {POT_STYLES.map((pot) => {
                           const isOwned = (plantData.unlockedPots || ['clay']).includes(pot.id);
                           const inCart = cart.pots.includes(pot.id);
                           return (
                             <div
                               key={pot.id}
-                              className={`p-3 rounded-2xl border flex flex-col justify-between gap-2 text-center ${
+                              className={`p-3 rounded-2xl border flex flex-col justify-between gap-2 text-center transition ${
                                 isOwned
-                                  ? 'bg-emerald-50/70 border-emerald-200'
+                                  ? 'bg-emerald-50/75 border-emerald-200'
                                   : inCart
                                   ? 'bg-amber-50 border-amber-400 ring-2 ring-amber-200'
-                                  : 'bg-white border-slate-200'
+                                  : 'bg-gradient-to-b from-white to-amber-50/30 border-slate-200 hover:border-rose-300'
                               }`}
                             >
                               <div>
-                                <div className="text-2xl">{pot.badge}</div>
+                                <div className="flex items-center justify-between gap-1 mb-1">
+                                  <span className="px-1.5 py-0.5 rounded-full bg-amber-100/80 text-amber-800 text-[9px] font-bold">
+                                    {pot.tier}
+                                  </span>
+                                  <span className="text-sm">{pot.badge}</span>
+                                </div>
+                                <PotMiniPreview3D pot={pot} size={58} />
                                 <div className="text-xs font-bold text-slate-800 mt-1 truncate">{pot.name}</div>
                                 <div className="text-[11px] font-bold text-amber-700 mt-0.5">
                                   {isOwned ? 'Đã sở hữu' : `🪙 ${pot.price} Xu`}
@@ -2576,7 +4056,7 @@ export default function LovePlant() {
                                     : 'bg-red-600 text-white hover:bg-red-700 cursor-pointer'
                                 }`}
                               >
-                                {isOwned ? '✓ Trong Kho' : inCart ? '✓ Đã chọn (Bỏ)' : '+ Thêm vào giỏ'}
+                                {isOwned ? '✓ Trong Kho' : inCart ? '✓ Đã chọn' : '+ Thêm giỏ'}
                               </button>
                             </div>
                           );
@@ -2760,10 +4240,10 @@ export default function LovePlant() {
                           return (
                             <div key={`cp-${potId}`} className="p-2.5 rounded-2xl border border-amber-200 bg-amber-50/40 flex items-center justify-between gap-2">
                               <div className="flex items-center gap-2 min-w-0">
-                                <span className="text-xl">{p.badge}</span>
+                                <PotMiniPreview3D pot={p} size={36} />
                                 <div className="min-w-0">
                                   <div className="text-xs font-bold text-slate-800 truncate">{p.name}</div>
-                                  <div className="text-[10px] text-amber-800 font-semibold">Chậu cây • 🪙 {p.price} Xu</div>
+                                  <div className="text-[10px] text-amber-800 font-semibold">{p.tier} • 🪙 {p.price} Xu</div>
                                 </div>
                               </div>
                               <button
@@ -2853,6 +4333,46 @@ export default function LovePlant() {
                 {/* TAB 3: KHO ĐỒ & TREO LÊN CÂY */}
                 {marketPanel === 'bag' && (
                   <>
+                    {/* Lưu nhanh phối cảnh yêu thích (Presets) */}
+                    <div className="p-3 rounded-2xl bg-amber-50/70 border border-amber-200 space-y-2">
+                      <div className="flex items-center justify-between gap-2">
+                        <h6 className="text-[11px] font-bold text-amber-900 flex items-center gap-1">
+                          <Bookmark className="w-3.5 h-3.5" />
+                          <span>Phối Cảnh Yêu Thích ({(plantData.decorPresets || []).length}/3)</span>
+                        </h6>
+                      </div>
+                      <form onSubmit={handleSavePreset} className="flex items-center gap-1.5">
+                        <input
+                          type="text"
+                          value={presetNameInput}
+                          onChange={(e) => setPresetNameInput(e.target.value)}
+                          maxLength={24}
+                          placeholder="Tên bộ phối (VD: Đêm Giao Thừa)"
+                          className="flex-1 px-2.5 py-1 rounded-xl bg-white border border-amber-200 text-xs focus:outline-none"
+                        />
+                        <button
+                          type="submit"
+                          className="px-3 py-1 rounded-xl bg-amber-500 hover:bg-amber-600 text-white text-[11px] font-bold cursor-pointer"
+                        >
+                          Lưu hiện tại
+                        </button>
+                      </form>
+                      {(plantData.decorPresets || []).length > 0 && (
+                        <div className="flex flex-wrap gap-1.5">
+                          {(plantData.decorPresets || []).map((pre) => (
+                            <button
+                              key={pre.id}
+                              type="button"
+                              onClick={() => handleApplyPreset(pre)}
+                              className="px-2.5 py-1 rounded-full bg-white hover:bg-amber-100 border border-amber-300 text-[11px] font-semibold text-amber-900 cursor-pointer"
+                            >
+                              ✨ {pre.name}
+                            </button>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+
                     <div>
                       <h6 className="text-[11px] font-bold text-slate-700 mb-2">🪴 Chậu Đã Mua</h6>
                       <div className="flex flex-wrap gap-2">
@@ -2871,6 +4391,7 @@ export default function LovePlant() {
                             >
                               <span>{pot.badge}</span>
                               <span>{pot.name}</span>
+                              <span className="text-[10px] text-slate-400 font-normal">({pot.tier})</span>
                               {isActive && <span className="text-[10px] text-emerald-600 font-bold">✓</span>}
                             </button>
                           );
@@ -3025,140 +4546,654 @@ export default function LovePlant() {
           document.body
         )}
 
-      {/* KHU VỰC 5 MINI-GAME ĐỒNG BỘ 2 MÁY */}
-      <div className="glass-card rounded-3xl p-5 sm:p-7 border border-amber-200/90 shadow-md text-left space-y-4 bg-white/95">
-        <div className="flex flex-col gap-3 border-b border-rose-100 pb-3">
-          <div className="flex items-center gap-2">
-            <Brain className="w-5 h-5 text-red-500 shrink-0" />
-            <h4 className="font-bold text-sm sm:text-base text-slate-800">
-              Mini-Game Kiếm Xu &amp; Lượt Chăm Cây 📡
-            </h4>
-          </div>
+      {/* TRANG MINI-GAME TOÀN MÀN HÌNH (100DVH ZIN MÀN HÌNH - SẢNH CHỌN GAME + TỪNG GAME KHÔNG SCROLL) */}
+      {gameModalOpen &&
+        typeof document !== 'undefined' &&
+        createPortal(
+          <div className="fixed inset-0 z-[100] bg-gradient-to-b from-rose-50 via-[#fff9fb] to-amber-50 flex flex-col overflow-hidden text-left text-slate-800 animate-in fade-in overscroll-none">
+            {/* Top Bar cố định: Trở về Chọn Game / Về Vườn Đào */}
+            <header className="shrink-0 bg-white/95 backdrop-blur-md border-b border-rose-200 px-3 sm:px-5 py-2.5 shadow-2xs">
+              <div className="max-w-3xl mx-auto flex items-center justify-between gap-2">
+                <div className="flex items-center gap-1.5 min-w-0">
+                  {earnTab !== null ? (
+                    <>
+                      <button
+                        type="button"
+                        onClick={() => setEarnTab(null)}
+                        className="inline-flex items-center gap-1 px-3 py-1.5 rounded-full bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold shrink-0 shadow-xs cursor-pointer transition"
+                      >
+                        <ArrowLeft className="w-3.5 h-3.5" />
+                        <span>Chọn Game</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setGameModalOpen(false)}
+                        className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-full bg-rose-50 hover:bg-rose-100 border border-rose-200 text-rose-700 text-xs font-bold shrink-0 cursor-pointer transition"
+                        title="Quay lại Vườn Đào 3D"
+                      >
+                        <span>🌸</span>
+                        <span className="hidden sm:inline">Vườn Đào</span>
+                      </button>
+                    </>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => setGameModalOpen(false)}
+                      className="inline-flex items-center gap-1 px-3 py-1.5 rounded-full bg-rose-100 hover:bg-rose-200 text-rose-700 text-xs font-bold shrink-0 cursor-pointer transition"
+                    >
+                      <ArrowLeft className="w-3.5 h-3.5" />
+                      <span>Về Vườn Đào</span>
+                    </button>
+                  )}
+                </div>
 
-          <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
-            {[
-              { id: 'memory', label: '🧠 Lật Thẻ (5 Màn)' },
-              { id: 'quiz', label: '🎓 Giải Đố (30 Câu)' },
-              { id: 'lixi', label: '🧧 Rút Lì Xì' },
-              { id: 'whack', label: '🔨 Đập Sâu (25s)' },
-              { id: 'coop', label: '🔐 Mật Mã Rương' },
-            ].map((t) => (
-              <button
-                key={t.id}
-                type="button"
-                onClick={() => setEarnTab(t.id)}
-                className={`px-3 py-1.5 rounded-full text-xs font-semibold transition whitespace-nowrap cursor-pointer ${
-                  earnTab === t.id
-                    ? 'bg-red-600 text-white shadow-xs'
-                    : 'bg-rose-50 text-slate-600 hover:text-red-600 border border-rose-100'
-                }`}
-              >
-                {t.label}
-              </button>
-            ))}
-          </div>
-        </div>
+                <h4 className="font-serif font-bold text-xs sm:text-base text-slate-800 truncate">
+                  {earnTab === null
+                    ? '🎮 Khu Vui Chơi Đôi Ta'
+                    : earnTab === 'oanquan'
+                    ? '♟️ Ô Ăn Quan 3D'
+                    : earnTab === 'memory'
+                    ? '🧠 Lật Thẻ 6 Màn'
+                    : earnTab === 'quiz'
+                    ? '🎓 Giải Đố 30 Câu'
+                    : earnTab === 'lixi'
+                    ? '🧧 Rút Lì Xì Tết'
+                    : earnTab === 'whack'
+                    ? '🔨 Đập Sâu Arcade'
+                    : '🔐 Mật Mã Rương IQ'}
+                </h4>
 
-        {/* TAB 1: LẬT THẺ 5 MÀN */}
-        {earnTab === 'memory' && (
-          <div className="space-y-4 animate-in fade-in">
-            {memGame.status === 'idle' && (
-              <div className="p-5 rounded-2xl bg-gradient-to-br from-rose-50 to-amber-50 border border-amber-200 text-center space-y-3">
-                <div className="text-3xl">🧠🧧🌸</div>
-                <h5 className="font-serif font-bold text-base text-slate-800">
-                  Lật Thẻ Trí Nhớ 5 Màn (Thưởng: {memRewardsToday}/2 ván/ngày)
+                <div className="flex items-center gap-1.5 shrink-0">
+                  <span className="text-xs font-bold px-2.5 py-1 rounded-full bg-amber-100 border border-amber-300 text-amber-900">
+                    🪙 {plantData.coins || 0}
+                  </span>
+                </div>
+              </div>
+            </header>
+
+            {/* Thân trang Mini-Game 100% zin màn hình */}
+            <div className="flex-1 min-h-0 max-w-3xl w-full mx-auto p-2.5 sm:p-4 flex flex-col overflow-hidden">
+
+              {/* MÀN HÌNH 1: SẢNH CHỌN GAME (KHÔNG SCROLL) */}
+              {earnTab === null && (
+                <div className="flex-1 min-h-0 flex flex-col justify-between gap-2.5 animate-in fade-in overflow-hidden">
+                  <div className="shrink-0 text-center space-y-0.5">
+                    <p className="text-xs sm:text-sm font-semibold text-rose-700">
+                      Chọn 1 trò chơi bên dưới để kiếm Xu &amp; lượt chăm cây 📡
+                    </p>
+                  </div>
+
+                  {/* Lưới 6 thẻ chọn game co giãn vừa khít màn hình */}
+                  <div className="flex-1 min-h-0 grid grid-cols-2 sm:grid-cols-3 gap-2 sm:gap-3">
+                    {[
+                      {
+                        id: 'oanquan',
+                        emoji: '♟️',
+                        title: 'Ô Ăn Quan 3D',
+                        desc: isOaqInviteForMe
+                          ? `${oaqGame.hostName} đang mời!`
+                          : oaqGame.status === 'playing'
+                          ? 'Ván đang diễn ra'
+                          : 'Đấu 2 máy bàn gỗ 3D',
+                        badge: `${oaqRewardsToday}/3 thưởng`,
+                        accent: isOaqInviteForMe
+                          ? 'from-amber-100 via-rose-100 to-amber-50 border-amber-400 ring-2 ring-amber-300 animate-pulse'
+                          : 'from-amber-50 to-orange-50 border-amber-300',
+                      },
+                      {
+                        id: 'memory',
+                        emoji: '🧠',
+                        title: 'Lật Thẻ 6 Màn',
+                        desc: memGame.status === 'playing' ? `Màn ${memGame.stage}/6` : 'Có Combo, Bẫy 💣 & Đảo Thẻ',
+                        badge: `${memRewardsToday}/2 thưởng`,
+                        accent: 'from-rose-50 to-pink-50 border-rose-200',
+                      },
+                      {
+                        id: 'quiz',
+                        emoji: '🎓',
+                        title: 'Giải Đố 30 Câu',
+                        desc: '100 Đề (45 phút/đề)',
+                        badge: `${quizRewardsToday}/2 thưởng`,
+                        accent: 'from-amber-50 to-yellow-50 border-amber-200',
+                      },
+                      {
+                        id: 'lixi',
+                        emoji: '🧧',
+                        title: 'Đấu Trí Lì Xì',
+                        desc: '12 bao Kho Báu vs 🧨 Bom',
+                        badge: `${lixiRoundsToday}/1 thưởng`,
+                        accent: 'from-red-50 to-rose-50 border-red-200',
+                      },
+                      {
+                        id: 'whack',
+                        emoji: '🔨',
+                        title: 'Đập Sâu 25s',
+                        desc: `Kỷ lục: ${Math.max(plantData.whackBest?.boy || 0, plantData.whackBest?.girl || 0)}đ`,
+                        badge: `${whackRewardsToday}/2 thưởng`,
+                        accent: 'from-emerald-50 to-lime-50 border-emerald-200',
+                      },
+                      {
+                        id: 'coop',
+                        emoji: '🔐',
+                        title: 'Mật Mã Rương IQ',
+                        desc: 'Giải mã 4 ô & 5 ô',
+                        badge: `${codeRewardsToday}/2 thưởng`,
+                        accent: 'from-purple-50 to-rose-50 border-purple-200',
+                      },
+                    ].map((card) => (
+                      <button
+                        key={card.id}
+                        type="button"
+                        onClick={() => setEarnTab(card.id)}
+                        className={`rounded-2xl sm:rounded-3xl p-2.5 sm:p-4 border-2 border-b-4 bg-gradient-to-br ${card.accent} shadow-sm hover:shadow-md hover:-translate-y-0.5 active:translate-y-0.5 transition flex flex-col items-center justify-between text-center cursor-pointer`}
+                      >
+                        <div className="w-full flex items-center justify-between gap-1">
+                          <span className="text-[9px] sm:text-[10px] font-bold px-2 py-0.5 rounded-full bg-white/90 text-slate-700 border border-black/5">
+                            {card.badge}
+                          </span>
+                          {card.id === 'oanquan' && isOaqInviteForMe && (
+                            <span className="text-[9px] font-extrabold px-1.5 py-0.5 rounded-full bg-red-600 text-white">
+                              MỚI!
+                            </span>
+                          )}
+                        </div>
+
+                        <div className="text-3xl sm:text-4xl my-0.5">{card.emoji}</div>
+
+                        <div className="space-y-0.5 w-full">
+                          <div className="font-serif font-bold text-xs sm:text-sm text-slate-800 truncate">
+                            {card.title}
+                          </div>
+                          <div className="text-[10px] sm:text-[11px] text-slate-600 truncate">
+                            {card.desc}
+                          </div>
+                        </div>
+                      </button>
+                    ))}
+                  </div>
+
+                  {/* Thanh thưởng đồng đội gọn dưới đáy sảnh */}
+                  <div className="shrink-0 grid grid-cols-1 sm:grid-cols-2 gap-2">
+                    <div className="px-3 py-2 rounded-2xl border border-rose-200 bg-white/90 flex items-center justify-between gap-2 shadow-2xs">
+                      <div className="min-w-0">
+                        <div className="font-bold text-[11px] text-slate-800 truncate">🌿 Vườn Cân Bằng ≥75% • +15 Xu</div>
+                        <div className="text-[10px] text-slate-500">💧{currentStats.water}% ☀️{currentStats.sun}% ✨{currentStats.nutrient}%</div>
+                      </div>
+                      <button
+                        type="button"
+                        disabled={!isGardenBalancedReady || todayCoop.balanced_garden?.claimed}
+                        onClick={() =>
+                          handleClaimAutoCoop('balanced_garden', 'Vườn Đào Cân Bằng', isGardenBalancedReady, 15, 20, { water: 1 })
+                        }
+                        className={`shrink-0 px-3 py-1 rounded-full text-[11px] font-bold transition flex items-center gap-1 ${
+                          todayCoop.balanced_garden?.claimed
+                            ? 'bg-emerald-100 text-emerald-700'
+                            : isGardenBalancedReady
+                            ? 'bg-gradient-to-r from-emerald-500 to-teal-500 text-white shadow cursor-pointer'
+                            : 'bg-slate-100 text-slate-400 cursor-not-allowed'
+                        }`}
+                      >
+                        <Trophy className="w-3 h-3" />
+                        <span>{todayCoop.balanced_garden?.claimed ? 'Đã nhận' : isGardenBalancedReady ? 'Nhận' : 'Chưa đủ'}</span>
+                      </button>
+                    </div>
+
+                    <div className="px-3 py-2 rounded-2xl border border-rose-200 bg-white/90 flex items-center justify-between gap-2 shadow-2xs">
+                      <div className="min-w-0">
+                        <div className="font-bold text-[11px] text-slate-800 truncate">💕 Cùng Chăm Đào • +15 Xu</div>
+                        <div className="text-[10px] text-slate-500 truncate">
+                          {myTotalActionsToday > 0 ? '✅ Bạn' : '⏳ Bạn'} • {partnerTotalActionsToday > 0 ? `✅ ${partnerName}` : `⏳ ${partnerName}`}
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        disabled={!isCoopSynergy || todayCoop.coop_care?.claimed}
+                        onClick={() =>
+                          handleClaimAutoCoop('coop_care', 'Song Kiếm Hợp Bích', isCoopSynergy, 15, 18, { nutrient: 1 })
+                        }
+                        className={`shrink-0 px-3 py-1 rounded-full text-[11px] font-bold transition flex items-center gap-1 ${
+                          todayCoop.coop_care?.claimed
+                            ? 'bg-emerald-100 text-emerald-700'
+                            : isCoopSynergy
+                            ? 'bg-gradient-to-r from-red-600 to-rose-500 text-white shadow cursor-pointer'
+                            : 'bg-slate-100 text-slate-400 cursor-not-allowed'
+                        }`}
+                      >
+                        <CheckCircle2 className="w-3 h-3" />
+                        <span>{todayCoop.coop_care?.claimed ? 'Đã nhận' : isCoopSynergy ? 'Nhận' : 'Chờ 2 người'}</span>
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              )}
+
+        {/* TAB 0: GAME DÂN GIAN 3D - Ô ĂN QUAN ĐỐI KHÁNG 2 NGƯỜI */}
+        {earnTab === 'oanquan' && (
+          <div className="flex-1 min-h-0 flex flex-col justify-between gap-2.5 overflow-hidden animate-in fade-in">
+            {/* Chưa tạo ván */}
+            {oaqGame.status === 'idle' && (
+              <div className="flex-1 flex flex-col items-center justify-center p-5 rounded-3xl bg-gradient-to-br from-amber-50 via-rose-50 to-orange-50 border-2 border-amber-300 text-center space-y-3 shadow-inner">
+                <div className="text-4xl">♟️🎋👑</div>
+                <h5 className="font-serif font-bold text-base sm:text-lg text-amber-950">
+                  Ô Ăn Quan Dân Gian 3D (Thưởng: {oaqRewardsToday}/3 ván/ngày)
                 </h5>
-                <p className="text-xs text-slate-600 max-w-md mx-auto">
-                  5 màn tăng dần • Thắng nhận <strong>+35 Xu, +25 EXP</strong> &amp; <strong>+1 lượt Tưới/Nắng/Phân/Nhạc</strong>
+                <p className="text-xs text-slate-600 max-w-md mx-auto leading-relaxed">
+                  Đấu trí trực tiếp 2 máy trên bàn gỗ 3D! Bấm mời <strong>{partnerName}</strong> để đối phương chấp nhận và vào bàn cờ cùng lúc. Hoàn thành nhận <strong>+26 Xu &amp; +18 EXP</strong>.
                 </p>
                 <button
                   type="button"
-                  onClick={() => startMemoryStage(1)}
-                  className="inline-flex items-center gap-2 px-6 py-2.5 rounded-full bg-gradient-to-r from-red-600 to-rose-500 text-white text-xs sm:text-sm font-bold shadow-lg hover:scale-105 transition cursor-pointer"
+                  onClick={handleInviteOAnQuan}
+                  className="inline-flex items-center gap-2 px-6 py-2.5 rounded-full bg-gradient-to-r from-amber-600 via-red-600 to-rose-600 text-white text-xs sm:text-sm font-bold shadow-lg hover:scale-105 active:scale-95 transition cursor-pointer"
                 >
-                  <Play className="w-4 h-4 fill-white" />
-                  <span>Bắt Đầu Từ Màn 1</span>
+                  <Send className="w-4 h-4" />
+                  <span>Tạo Ván &amp; Mời {partnerName} Chơi ⚔️</span>
                 </button>
+              </div>
+            )}
+
+            {/* Đã mời & đang chờ đối phương chấp nhận */}
+            {oaqGame.status === 'invited' && (
+              <div className="flex-1 flex flex-col items-center justify-center p-5 rounded-3xl bg-gradient-to-br from-amber-50 to-rose-50 border-2 border-amber-300 text-center space-y-3.5">
+                {oaqGame.host === myRole ? (
+                  <>
+                    <div className="w-12 h-12 rounded-full bg-amber-100 border-2 border-amber-400 mx-auto flex items-center justify-center text-2xl animate-bounce">
+                      ⏳
+                    </div>
+                    <h5 className="font-serif font-bold text-base text-slate-800">
+                      Đang chờ {partnerName} chấp nhận...
+                    </h5>
+                    <p className="text-xs text-slate-600 max-w-sm mx-auto">
+                      Lời mời đấu <strong>Ô Ăn Quan 3D</strong> đã được gửi sang máy của <strong>{partnerName}</strong>. Ngay khi {partnerName} bấm Chấp nhận, ván cờ sẽ tự động mở!
+                    </p>
+                    <button
+                      type="button"
+                      onClick={handleExitOAnQuan}
+                      className="px-4 py-1.5 rounded-full bg-white border border-rose-200 text-xs font-bold text-slate-600 hover:text-red-600 hover:bg-rose-50 cursor-pointer"
+                    >
+                      Hủy lời mời
+                    </button>
+                  </>
+                ) : (
+                  <>
+                    <div className="text-4xl animate-bounce">♟️⚔️</div>
+                    <h5 className="font-serif font-bold text-base text-red-700">
+                      {oaqGame.hostName} mời bạn đấu Ô Ăn Quan 3D!
+                    </h5>
+                    <p className="text-xs text-slate-600">
+                      Nhận lời ngay để mở bàn gỗ 3D và so tài rải sỏi ăn Quan cùng {oaqGame.hostName} nhé!
+                    </p>
+                    <div className="flex items-center justify-center gap-2.5 pt-1">
+                      <button
+                        type="button"
+                        onClick={() => handleRespondOAnQuanInvite(false)}
+                        className="px-4 py-2 rounded-full bg-white border border-slate-200 text-xs font-bold text-slate-600 hover:bg-slate-50 cursor-pointer"
+                      >
+                        Từ chối
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleRespondOAnQuanInvite(true)}
+                        className="px-6 py-2 rounded-full bg-gradient-to-r from-emerald-500 to-teal-600 text-white text-xs sm:text-sm font-bold shadow-lg hover:scale-105 transition cursor-pointer"
+                      >
+                        ✅ Chấp Nhận &amp; Vào Chơi
+                      </button>
+                    </div>
+                  </>
+                )}
+              </div>
+            )}
+
+            {/* Đang đấu trực tiếp trên bàn cờ 3D */}
+            {oaqGame.status === 'playing' && (
+              <div className="flex-1 min-h-0 flex flex-col justify-between gap-2 overflow-hidden">
+                {/* Bảng tỷ số 2 người chơi */}
+                <div className="shrink-0 grid grid-cols-3 gap-1.5 sm:gap-2 items-center bg-gradient-to-r from-amber-950 via-red-950 to-amber-950 text-amber-50 p-2 sm:p-2.5 rounded-2xl border-2 border-amber-400/70 shadow-md">
+                  <div
+                    className={`p-1.5 sm:p-2 rounded-xl border text-left transition ${
+                      oaqGame.turn === partnerRole
+                        ? 'bg-amber-400/20 border-amber-300 ring-1 ring-amber-300'
+                        : 'bg-black/25 border-white/10 opacity-80'
+                    }`}
+                  >
+                    <div className="text-[10px] font-bold text-amber-200 truncate">
+                      {partnerRole === 'boy' ? '👑' : '🎀'} {partnerName}
+                    </div>
+                    <div className="text-xs sm:text-sm font-extrabold text-white">
+                      {computePlayerTotalPoints(oaqGame.scores?.[partnerRole])}đ
+                    </div>
+                    <div className="text-[9px] text-amber-200/80">
+                      Quan:{oaqGame.scores?.[partnerRole]?.quan || 0} • Dân:{oaqGame.scores?.[partnerRole]?.dan || 0}
+                    </div>
+                  </div>
+
+                  <div className="text-center space-y-0.5">
+                    <span className="inline-block px-2 py-0.5 rounded-full bg-amber-400/20 border border-amber-300/40 text-[10px] font-bold text-amber-200">
+                      Nước #{oaqGame.moveCount || 0}
+                    </span>
+                    <div className={`text-[10px] font-extrabold ${isMyOaqTurn ? 'text-emerald-300 animate-pulse' : 'text-amber-200'}`}>
+                      {isMyOaqTurn ? '🟢 Lượt bạn' : `⏳ ${partnerName}`}
+                    </div>
+                    <button
+                      type="button"
+                      onClick={handleExitOAnQuan}
+                      className="px-2 py-0.5 rounded-full bg-white/10 hover:bg-red-700 text-[9px] text-amber-100 cursor-pointer"
+                    >
+                      ✕ Thoát ván
+                    </button>
+                  </div>
+
+                  <div
+                    className={`p-1.5 sm:p-2 rounded-xl border text-right transition ${
+                      isMyOaqTurn
+                        ? 'bg-emerald-500/25 border-emerald-300 ring-1 ring-emerald-300'
+                        : 'bg-black/25 border-white/10 opacity-85'
+                    }`}
+                  >
+                    <div className="text-[10px] font-bold text-emerald-200 truncate">
+                      Bạn {myRole === 'boy' ? '👑' : '🎀'}
+                    </div>
+                    <div className="text-xs sm:text-sm font-extrabold text-white">
+                      {computePlayerTotalPoints(oaqGame.scores?.[myRole])}đ
+                    </div>
+                    <div className="text-[9px] text-amber-200/80">
+                      Quan:{oaqGame.scores?.[myRole]?.quan || 0} • Dân:{oaqGame.scores?.[myRole]?.dan || 0}
+                    </div>
+                  </div>
+                </div>
+
+                {/* Sân khấu WebGL 3D Ô Ăn Quan co giãn zin màn hình */}
+                <div className="flex-1 min-h-[160px] rounded-2xl border-2 border-amber-300/80 bg-gradient-to-b from-amber-100/70 via-orange-50/70 to-amber-200/60 shadow-inner overflow-hidden">
+                  <OAnQuan3DScene
+                    fillParent
+                    board={oaqGame.board}
+                    myRole={myRole}
+                    isMyTurn={isMyOaqTurn}
+                    selectedCell={oaqSelectedCell}
+                    lastMove={oaqGame.lastMove}
+                    onSelectCell={(idx) => setOaqSelectedCell(idx)}
+                  />
+                </div>
+
+                {/* Thanh chọn hướng rải quân gọn cố định dưới đáy */}
+                <div className="shrink-0 space-y-1">
+                  {isMyOaqTurn ? (
+                    oaqSelectedCell !== null &&
+                    getPlayerHomeIndices(myRole).includes(oaqSelectedCell) &&
+                    (oaqGame.board?.[oaqSelectedCell]?.dan || 0) > 0 ? (
+                      <div className="p-2 rounded-2xl bg-gradient-to-r from-rose-50 to-amber-50 border-2 border-amber-400 flex items-center justify-between gap-1.5 shadow-sm animate-in zoom-in-95">
+                        <button
+                          type="button"
+                          onClick={() => handleMakeOAnQuanMove(oaqSelectedCell, 1)}
+                          className="flex-1 py-2 px-2.5 rounded-xl bg-gradient-to-r from-red-600 to-rose-500 text-white text-xs font-extrabold shadow hover:scale-102 active:scale-95 transition cursor-pointer"
+                        >
+                          ⬅ Rải Trái
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setOaqSelectedCell(null)}
+                          className="px-2.5 py-2 rounded-xl bg-white border border-rose-200 text-[11px] font-bold text-slate-600 cursor-pointer"
+                        >
+                          Hủy ({oaqGame.board[oaqSelectedCell].dan})
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleMakeOAnQuanMove(oaqSelectedCell, -1)}
+                          className="flex-1 py-2 px-2.5 rounded-xl bg-gradient-to-r from-amber-500 to-orange-500 text-white text-xs font-extrabold shadow hover:scale-102 active:scale-95 transition cursor-pointer"
+                        >
+                          Rải Phải ➔
+                        </button>
+                      </div>
+                    ) : (
+                      <div className="p-2 rounded-xl bg-emerald-50 border border-emerald-200 text-[11px] sm:text-xs font-semibold text-emerald-800 text-center">
+                        👆 Chạm vào 1 ô Dân sáng viền vàng ở hàng dưới để rải quân!
+                      </div>
+                    )
+                  ) : (
+                    <div className="p-2 rounded-xl bg-amber-50 border border-amber-200 text-[11px] sm:text-xs font-semibold text-amber-800 text-center">
+                      ⏳ Đang chờ <strong>{partnerName}</strong> đi nước tiếp theo...
+                    </div>
+                  )}
+
+                  {oaqGame.lastMove && (
+                    <div className="text-[10px] sm:text-[11px] text-center text-slate-600 font-medium truncate">
+                      Vừa rồi: <strong>{oaqGame.lastMove.byName}</strong> rải sang{' '}
+                      <strong>{oaqGame.lastMove.step === 1 ? 'Trái ⬅' : 'Phải ➔'}</strong>
+                      {oaqGame.lastMove.gainedPoints > 0
+                        ? ` (ăn +${oaqGame.lastMove.gainedPoints}đ 🔥)`
+                        : ''}
+                    </div>
+                  )}
+                </div>
+              </div>
+            )}
+
+            {/* Kết quả ván Ô Ăn Quan 3D */}
+            {oaqGame.status === 'finished' && (
+              <div className="flex-1 flex flex-col items-center justify-center p-5 rounded-3xl bg-gradient-to-r from-amber-50 via-rose-50 to-amber-50 border-2 border-amber-300 text-center space-y-3 animate-in zoom-in-95">
+                <div className="text-4xl">
+                  {oaqGame.winner === 'draw' ? '🤝✨' : oaqGame.winner === myRole ? '🏆👑' : '🌸💪'}
+                </div>
+                <h5 className="font-serif font-bold text-red-700 text-base sm:text-lg">
+                  {oaqGame.winner === 'draw'
+                    ? 'Hòa Nhau Căng Đét!'
+                    : `${oaqGame.winner === 'boy' ? boyName : girlName} Chiến Thắng Ván Ô Ăn Quan 3D!`}
+                </h5>
+
+                <div className="grid grid-cols-2 gap-2 w-full max-w-sm mx-auto text-xs">
+                  <div className="p-2.5 rounded-2xl bg-white border border-rose-200">
+                    <div className="font-bold text-slate-700">👑 {boyName}</div>
+                    <div className="text-lg font-extrabold text-rose-600">
+                      {oaqGame.finalTotals?.boy ?? computePlayerTotalPoints(oaqGame.scores?.boy)} điểm
+                    </div>
+                  </div>
+                  <div className="p-2.5 rounded-2xl bg-white border border-rose-200">
+                    <div className="font-bold text-slate-700">🎀 {girlName}</div>
+                    <div className="text-lg font-extrabold text-pink-600">
+                      {oaqGame.finalTotals?.girl ?? computePlayerTotalPoints(oaqGame.scores?.girl)} điểm
+                    </div>
+                  </div>
+                </div>
+
+                <p className="text-xs text-slate-600">
+                  {oaqGame.rewardGranted
+                    ? '🎉 Đã cộng thưởng +26 Xu & +18 EXP vào vườn đào đôi ta!'
+                    : 'Đã nhận đủ 3 ván thưởng Xu Ô Ăn Quan hôm nay — vẫn mời đấu giao hữu thoải mái!'}
+                </p>
+
+                <div className="flex items-center justify-center gap-2 pt-1 flex-wrap">
+                  <button
+                    type="button"
+                    onClick={handleInviteOAnQuan}
+                    className="px-5 py-2 rounded-full bg-gradient-to-r from-red-600 to-amber-500 text-white text-xs font-bold shadow hover:scale-105 transition cursor-pointer"
+                  >
+                    📨 Mời {partnerName} Chơi Ván Mới 🔄
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleExitOAnQuan}
+                    className="px-4 py-2 rounded-full bg-white border border-slate-200 text-xs font-bold text-slate-600 hover:bg-slate-50 cursor-pointer"
+                  >
+                    Về Sảnh
+                  </button>
+                </div>
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* TAB 1: LẬT THẺ 6 MÀN THỬ THÁCH (ZIN MÀN HÌNH) */}
+        {earnTab === 'memory' && (
+          <div className="flex-1 min-h-0 flex flex-col justify-between gap-2 overflow-hidden animate-in fade-in">
+            {memGame.status === 'idle' && (
+              <div className="flex-1 flex flex-col items-center justify-center p-4 sm:p-5 rounded-3xl bg-gradient-to-br from-rose-50 via-white to-amber-50 border-2 border-amber-200 text-center space-y-3 shadow-inner">
+                <div className="text-4xl">🧠💣⏱️🌀</div>
+                <h5 className="font-serif font-bold text-base sm:text-lg text-slate-800">
+                  Lật Thẻ Trí Nhớ 6 Màn (Thưởng: {memRewardsToday}/2 ván/ngày)
+                </h5>
+                <p className="text-[11px] sm:text-xs text-slate-600 max-w-md mx-auto leading-relaxed">
+                  Ghi nhớ nhanh đầu màn • Combo <strong>+2s</strong> • Thẻ <strong>⏱️ +5s</strong> • Thẻ <strong>💣</strong> bẫy (-3s / gỡ được +5 Xu) • Sai liên tiếp tự <strong>🌀 đổi chỗ</strong>!
+                </p>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 w-full max-w-md pt-1">
+                  <button
+                    type="button"
+                    onClick={() => startMemoryStage(1, 'normal')}
+                    className="p-3.5 rounded-2xl bg-gradient-to-r from-emerald-500 to-teal-500 text-white text-xs font-bold shadow-md hover:scale-103 active:scale-95 transition cursor-pointer text-left"
+                  >
+                    <div className="text-sm">🌱 Chế Độ Chuẩn</div>
+                    <div className="text-[10px] opacity-90 mt-0.5">Nhiều tim ❤️ &amp; time • Thắng +35 Xu, +25 EXP</div>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => startMemoryStage(1, 'hard')}
+                    className="p-3.5 rounded-2xl bg-gradient-to-r from-red-600 via-rose-600 to-amber-500 text-white text-xs font-bold shadow-lg hover:scale-103 active:scale-95 transition cursor-pointer text-left border border-amber-200/70"
+                  >
+                    <div className="text-sm">🔥 Chế Độ Siêu Khó</div>
+                    <div className="text-[10px] text-amber-100 mt-0.5">Ít tim, đảo thẻ sớm, icon dễ nhầm • +55 Xu, +40 EXP</div>
+                  </button>
+                </div>
               </div>
             )}
 
             {memGame.status === 'playing' && (
               <>
-                <div className="flex flex-wrap items-center justify-between gap-2 text-xs bg-rose-50/80 p-2.5 rounded-2xl border border-rose-200">
-                  <div className="flex items-center gap-2">
-                    <span className="font-bold text-red-700">{activeMemCfg.label}</span>
-                    {memGame.lastActor && (
-                      <span className="text-[10px] text-slate-500">• Vừa lật: {memGame.lastActor}</span>
-                    )}
-                  </div>
-                  <div className="flex items-center gap-3">
-                    <span className={`font-bold flex items-center gap-1 ${memSecondsLeft <= 8 ? 'text-red-600 animate-pulse' : 'text-slate-700'}`}>
-                      <Clock className="w-3.5 h-3.5" />
-                      {memSecondsLeft}s
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() => startMemoryStage(1)}
-                      className="text-[11px] text-rose-600 hover:underline flex items-center gap-1 cursor-pointer"
-                    >
-                      <RefreshCw className="w-3 h-3" />
-                      Chơi lại
-                    </button>
-                    <button
-                      type="button"
-                      onClick={handleExitMemory}
-                      className="px-2.5 py-1 rounded-full bg-white border border-rose-200 text-[11px] font-bold text-slate-600 hover:bg-rose-100 hover:text-red-700 cursor-pointer"
-                    >
-                      ✕ Thoát
-                    </button>
-                  </div>
-                </div>
-
-                <div
-                  className={`grid gap-2 max-w-md mx-auto ${
-                    activeMemCfg.cols === 5
-                      ? 'grid-cols-5'
-                      : activeMemCfg.cols === 3
-                      ? 'grid-cols-3 max-w-xs'
-                      : 'grid-cols-4'
-                  }`}
-                >
-                  {(memGame.cards || []).map((card, idx) => {
-                    const isRevealed = (memGame.flipped || []).includes(idx) || card.matched;
-                    return (
-                      <button
-                        key={card.id}
-                        type="button"
-                        onClick={() => handleFlipMemoryCard(idx)}
-                        className={`aspect-square rounded-2xl border-2 text-2xl sm:text-3xl flex items-center justify-center transition-all duration-300 cursor-pointer ${
-                          card.matched
-                            ? 'bg-emerald-50 border-emerald-300 scale-95 opacity-85'
-                            : isRevealed
-                            ? 'bg-white border-amber-400 shadow-md'
-                            : 'bg-gradient-to-br from-red-600 to-rose-600 border-amber-300 text-amber-200 shadow hover:scale-105'
+                <div className="shrink-0 space-y-1.5">
+                  <div className="flex flex-wrap items-center justify-between gap-1.5 text-xs bg-rose-50/95 p-2 sm:p-2.5 rounded-2xl border border-rose-200">
+                    <div className="flex items-center gap-1.5 flex-wrap">
+                      <span className="font-bold text-red-700">{activeMemCfg.label}</span>
+                      <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${
+                        memGame.mode === 'hard' ? 'bg-red-600 text-white' : 'bg-emerald-100 text-emerald-700'
+                      }`}>
+                        {memGame.mode === 'hard' ? '🔥 Khó' : '🌱 Chuẩn'}
+                      </span>
+                      {(memGame.combo || 0) >= 2 && (
+                        <span className="text-[10px] font-extrabold px-2 py-0.5 rounded-full bg-amber-400 text-red-950 animate-bounce">
+                          🔥 x{memGame.combo}
+                        </span>
+                      )}
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <span
+                        className={`text-[11px] font-extrabold px-2 py-0.5 rounded-full border ${
+                          (memGame.mistakesLeft ?? 1) <= 2
+                            ? 'bg-red-100 border-red-300 text-red-700 animate-pulse'
+                            : 'bg-white border-rose-200 text-rose-600'
                         }`}
                       >
-                        {isRevealed ? card.symbol : '🧧'}
+                        ❤️ {memGame.mistakesLeft ?? activeMemCfg.maxMistakes}
+                      </span>
+                      <span
+                        className={`font-bold flex items-center gap-1 ${
+                          isMemPeeking
+                            ? 'text-sky-600'
+                            : memSecondsLeft <= 8
+                            ? 'text-red-600 animate-pulse'
+                            : 'text-slate-700'
+                        }`}
+                      >
+                        <Clock className="w-3.5 h-3.5" />
+                        {isMemPeeking ? `Nhớ ${memPeekSecondsLeft}s` : `${memSecondsLeft}s`}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => startMemoryStage(1, memGame.mode || 'normal')}
+                        className="text-[11px] text-rose-600 hover:underline flex items-center gap-1 cursor-pointer"
+                      >
+                        <RefreshCw className="w-3 h-3" />
                       </button>
-                    );
-                  })}
+                      <button
+                        type="button"
+                        onClick={handleExitMemory}
+                        className="px-2 py-0.5 rounded-full bg-white border border-rose-200 text-[11px] font-bold text-slate-600 hover:bg-rose-100 hover:text-red-700 cursor-pointer"
+                      >
+                        ✕
+                      </button>
+                    </div>
+                  </div>
+
+                  {memGame.specialNotice && (
+                    <div
+                      className={`text-[11px] font-bold text-center py-1 px-3 rounded-full border truncate ${
+                        isMemPeeking
+                          ? 'bg-sky-50 border-sky-200 text-sky-700 animate-pulse'
+                          : memGame.specialNotice.includes('💣')
+                          ? 'bg-red-50 border-red-300 text-red-700'
+                          : memGame.specialNotice.includes('🌀')
+                          ? 'bg-purple-50 border-purple-300 text-purple-700'
+                          : 'bg-amber-50 border-amber-200 text-amber-800'
+                      }`}
+                    >
+                      {memGame.specialNotice}
+                    </div>
+                  )}
+                </div>
+
+                <div className="flex-1 min-h-0 flex items-center justify-center">
+                  <div
+                    className={`grid gap-1.5 sm:gap-2 w-full mx-auto ${
+                      activeMemCfg.cols === 6
+                        ? 'grid-cols-4 sm:grid-cols-6 max-w-[340px] sm:max-w-xl'
+                        : activeMemCfg.cols === 5
+                        ? 'grid-cols-5 max-w-[340px] sm:max-w-md'
+                        : 'grid-cols-4 max-w-[330px] sm:max-w-md'
+                    }`}
+                  >
+                    {(memGame.cards || []).map((card, idx) => {
+                      const isFlipped = (memGame.flipped || []).includes(idx);
+                      const isRevealed = isMemPeeking || isFlipped || card.matched;
+                      const isSwappedHighlight =
+                        !card.matched &&
+                        (memGame.swappedPair || []).includes(idx) &&
+                        nowTick - (memGame.swappedNoticeAt || 0) < 1400;
+                      const isBombCard = isRevealed && card.kind === 'bomb';
+                      const isClockCard = isRevealed && card.kind === 'clock';
+
+                      return (
+                        <button
+                          key={card.id}
+                          type="button"
+                          disabled={isMemPeeking}
+                          onClick={() => handleFlipMemoryCard(idx)}
+                          className={`aspect-square rounded-xl sm:rounded-2xl border-2 text-lg sm:text-2xl flex items-center justify-center transition-all duration-300 relative ${
+                            activeMemCfg.pairs >= 12 ? 'max-h-[58px] sm:max-h-[78px]' : 'max-h-[68px] sm:max-h-[84px]'
+                          } ${
+                            card.matched
+                              ? 'bg-emerald-50 border-emerald-300 scale-95 opacity-80 cursor-default'
+                              : isBombCard
+                              ? 'bg-red-950 border-red-400 text-white shadow-md scale-102'
+                              : isClockCard
+                              ? 'bg-sky-50 border-sky-400 shadow-md scale-102'
+                              : isRevealed
+                              ? 'bg-white border-amber-400 shadow-md cursor-default'
+                              : isSwappedHighlight
+                              ? 'bg-gradient-to-br from-purple-600 to-rose-600 border-yellow-300 ring-2 ring-purple-300 text-yellow-200 shadow-lg animate-pulse cursor-pointer'
+                              : 'bg-gradient-to-br from-red-600 to-rose-600 border-amber-300 text-amber-200 shadow hover:scale-105 cursor-pointer'
+                          }`}
+                        >
+                          {isRevealed ? card.symbol : isSwappedHighlight ? '🌀' : '🧧'}
+                        </button>
+                      );
+                    })}
+                  </div>
                 </div>
               </>
             )}
 
             {memGame.status === 'stage_clear' && (
-              <div className="p-5 rounded-2xl bg-emerald-50 border border-emerald-300 text-center space-y-3 animate-in zoom-in-95">
-                <div className="text-3xl">🎉</div>
+              <div className="flex-1 flex flex-col items-center justify-center p-5 rounded-3xl bg-emerald-50 border border-emerald-300 text-center space-y-3 animate-in zoom-in-95">
+                <div className="text-4xl">🎉🔥</div>
                 <h5 className="font-bold text-emerald-800 text-sm sm:text-base">
-                  Tuyệt vời! Hai bạn đã qua Màn {memGame.stage}/5!
+                  Tuyệt vời! Đã qua Màn {memGame.stage}/6!
                 </h5>
+                <p className="text-xs text-slate-600">
+                  Max Combo: <strong>x{memGame.maxCombo || 1}</strong> • Tim còn: <strong>❤️ {memGame.mistakesLeft}</strong>
+                </p>
                 <div className="flex items-center justify-center gap-2">
                   <button
                     type="button"
-                    onClick={() => startMemoryStage(memGame.stage + 1)}
+                    onClick={() => startMemoryStage(memGame.stage + 1, memGame.mode || 'normal')}
                     className="px-6 py-2.5 rounded-full bg-gradient-to-r from-emerald-500 to-teal-500 text-white text-xs sm:text-sm font-bold shadow-lg hover:scale-105 transition cursor-pointer"
                   >
-                    Tiếp Tục Màn {memGame.stage + 1} ➔
+                    Tiếp Màn {memGame.stage + 1} ➔
                   </button>
                   <button
                     type="button"
@@ -3172,122 +5207,192 @@ export default function LovePlant() {
             )}
 
             {memGame.status === 'won' && (
-              <div className="p-5 rounded-2xl bg-gradient-to-r from-amber-50 to-rose-50 border-2 border-amber-300 text-center space-y-3 animate-in zoom-in-95">
+              <div className="flex-1 flex flex-col items-center justify-center p-5 rounded-3xl bg-gradient-to-r from-amber-50 to-rose-50 border-2 border-amber-300 text-center space-y-3 animate-in zoom-in-95">
                 <div className="text-4xl">🏆🎆</div>
                 <h5 className="font-serif font-bold text-red-700 text-base sm:text-lg">
-                  Chúc Mừng! Vượt Qua Cả 5 Màn Lật Thẻ!
+                  Chinh Phục Cả 6 Màn Lật Thẻ ({memGame.mode === 'hard' ? '🔥 Siêu Khó' : '🌱 Chuẩn'})!
                 </h5>
                 <p className="text-xs text-slate-700">
                   {memGame.rewardGranted
-                    ? 'Đã cộng +35 Xu, +25 EXP và tặng +1 lượt Tưới, Nắng, Phân, Nhạc hôm nay!'
-                    : 'Đã nhận đủ 2 ván thưởng Xu hôm nay — chơi giải trí thành công!'}
+                    ? memGame.mode === 'hard'
+                      ? 'Đã cộng +55 Xu, +40 EXP và +2 Tưới, +1 Nắng/Phân/Nhạc!'
+                      : 'Đã cộng +35 Xu, +25 EXP và +1 lượt Tưới, Nắng, Phân, Nhạc!'
+                    : 'Đã nhận đủ 2 ván thưởng Xu hôm nay — chiến tích cực đỉnh!'}
                 </p>
-                <button
-                  type="button"
-                  onClick={() => startMemoryStage(1)}
-                  className="px-5 py-2 rounded-full bg-red-600 text-white text-xs font-bold shadow hover:scale-105 transition cursor-pointer"
-                >
-                  Chơi Lại Từ Màn 1 🔄
-                </button>
+                <div className="flex items-center justify-center gap-2 flex-wrap">
+                  <button
+                    type="button"
+                    onClick={() => startMemoryStage(1, 'normal')}
+                    className="px-4 py-2 rounded-full bg-emerald-600 text-white text-xs font-bold shadow hover:scale-105 transition cursor-pointer"
+                  >
+                    🌱 Chơi Chuẩn 🔄
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => startMemoryStage(1, 'hard')}
+                    className="px-4 py-2 rounded-full bg-red-600 text-white text-xs font-bold shadow hover:scale-105 transition cursor-pointer"
+                  >
+                    🔥 Chơi Siêu Khó ⚔️
+                  </button>
+                </div>
               </div>
             )}
 
-            {memGame.status === 'timeout' && (
-              <div className="p-5 rounded-2xl bg-rose-50 border border-rose-300 text-center space-y-3">
-                <div className="text-3xl">⏰</div>
-                <h5 className="font-bold text-rose-800 text-sm">Hết giờ ở Màn {memGame.stage}/5 rồi!</h5>
-                <button
-                  type="button"
-                  onClick={() => startMemoryStage(1)}
-                  className="px-5 py-2 rounded-full bg-red-600 text-white text-xs font-bold shadow hover:scale-105 transition cursor-pointer"
-                >
-                  Thử Lại Từ Màn 1 🔄
-                </button>
+            {(memGame.status === 'timeout' || memGame.status === 'lost_hearts') && (
+              <div className="flex-1 flex flex-col items-center justify-center p-5 rounded-3xl bg-rose-50 border border-rose-300 text-center space-y-3">
+                <div className="text-4xl">{memGame.status === 'lost_hearts' ? '💔' : '⏰'}</div>
+                <h5 className="font-bold text-rose-800 text-sm sm:text-base">
+                  {memGame.status === 'lost_hearts'
+                    ? `Hết Tim ở Màn ${memGame.stage}/6 rồi!`
+                    : `Hết giờ ở Màn ${memGame.stage}/6 rồi!`}
+                </h5>
+                <p className="text-xs text-slate-600">
+                  Max Combo: <strong>x{memGame.maxCombo || 0}</strong> • Đã mở <strong>{memGame.cards?.filter((c) => c.matched).length / 2 || 0}/{activeMemCfg.pairs} cặp</strong>
+                </p>
+                <div className="flex items-center justify-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => startMemoryStage(1, memGame.mode || 'normal')}
+                    className="px-5 py-2 rounded-full bg-red-600 text-white text-xs font-bold shadow hover:scale-105 transition cursor-pointer"
+                  >
+                    Thử Lại Từ Màn 1 🔄
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleExitMemory}
+                    className="px-4 py-2 rounded-full bg-white border border-slate-200 text-xs font-bold text-slate-600 cursor-pointer"
+                  >
+                    Đổi Chế Độ
+                  </button>
+                </div>
               </div>
             )}
           </div>
         )}
 
-        {/* TAB 2: GIẢI ĐỐ 30 CÂU/VÁN */}
+        {/* TAB 2: GIẢI ĐỐ 30 CÂU/VÁN (ZIN MÀN HÌNH) */}
         {earnTab === 'quiz' && (
-          <div className="space-y-4 animate-in fade-in">
+          <div className="flex-1 min-h-0 flex flex-col justify-between gap-2 overflow-hidden animate-in fade-in">
             {quizGame.status === 'idle' && (
-              <div className="p-5 rounded-2xl bg-gradient-to-br from-amber-50 to-rose-50 border border-amber-200 text-center space-y-3">
-                <div className="text-3xl">🎓📚✨</div>
-                <h5 className="font-serif font-bold text-base text-slate-800">
-                  Đấu Trí 30 Câu Hỏi (Thưởng: {quizRewardsToday}/2 ván/ngày)
+              <div className="flex-1 flex flex-col items-center justify-center p-4 sm:p-5 rounded-3xl bg-gradient-to-br from-amber-50 to-rose-50 border border-amber-200 text-center space-y-3">
+                <div className="text-4xl">🎓📚✨</div>
+                <h5 className="font-serif font-bold text-base sm:text-lg text-slate-800">
+                  100 Đề Thi 30 Câu (Thưởng: {quizRewardsToday}/2 ván/ngày)
                 </h5>
                 <p className="text-xs text-slate-600 max-w-md mx-auto">
-                  30 câu • <strong>45 phút tổng</strong> • <strong>+1 Xu/câu đúng</strong> (≥ 18 câu tặng lượt chăm)
+                  30 câu • 45 phút tổng • +1 Xu/câu đúng (≥ 18 câu tặng lượt chăm)
                 </p>
+
+                <div className="flex flex-wrap items-center justify-center gap-2 max-w-xl mx-auto">
+                  <select
+                    value={selectedTopicId}
+                    onChange={(e) => setSelectedTopicId(e.target.value)}
+                    className="px-3 py-2 rounded-xl bg-white border border-amber-300 text-xs text-slate-700 cursor-pointer focus:outline-none"
+                    aria-label="Chọn chủ đề câu hỏi"
+                  >
+                    <option value="all">Tổng hợp 10 môn (100 Đề)</option>
+                    {QUIZ_TOPICS.map((t) => (
+                      <option key={t.id} value={t.id}>
+                        Chuyên đề: {t.label}
+                      </option>
+                    ))}
+                  </select>
+
+                  {selectedTopicId === 'all' && (
+                    <select
+                      value={selectedExamNo}
+                      onChange={(e) => setSelectedExamNo(e.target.value)}
+                      className="px-3 py-2 rounded-xl bg-white border border-amber-300 text-xs text-slate-700 cursor-pointer focus:outline-none"
+                      aria-label="Chọn số đề"
+                    >
+                      <option value="random">🎲 Đề ngẫu nhiên (3.000 câu)</option>
+                      {Array.from({ length: QUIZ_EXAM_COUNT }, (_, idx) => {
+                        const num = String(idx + 1);
+                        return (
+                          <option key={num} value={num}>
+                            Đề số {String(idx + 1).padStart(2, '0')} (30 câu)
+                          </option>
+                        );
+                      })}
+                    </select>
+                  )}
+                </div>
+
                 <button
                   type="button"
-                  onClick={handleStartQuizRound}
+                  onClick={() => handleStartQuizRound(false)}
                   className="inline-flex items-center gap-2 px-6 py-2.5 rounded-full bg-gradient-to-r from-red-600 to-amber-500 text-white text-xs sm:text-sm font-bold shadow-lg hover:scale-105 transition cursor-pointer"
                 >
                   <Play className="w-4 h-4 fill-white" />
-                  <span>Bắt Đầu Đề 30 Câu Mới</span>
+                  <span>Bắt Đầu Làm Bài</span>
                 </button>
               </div>
             )}
 
             {quizGame.status === 'playing' && currentQuiz && (
-              <div className="space-y-3">
-                <div className="flex flex-wrap items-center justify-between gap-2 text-xs bg-amber-50/80 p-2.5 rounded-2xl border border-amber-200">
-                  <div className="flex items-center gap-2">
-                    <span className="font-bold text-red-700">
-                      Câu {(quizGame.currentIdx || 0) + 1}/{quizGame.questionIds?.length || 30}
-                    </span>
-                    <span className="px-2 py-0.5 rounded-full bg-white border border-amber-300 text-[10px] font-bold text-amber-800">
-                      {currentQuiz.category}
-                    </span>
+              <div className="flex-1 min-h-0 flex flex-col justify-between gap-2 overflow-hidden">
+                <div className="shrink-0 space-y-1.5">
+                  <div className="flex flex-wrap items-center justify-between gap-1.5 text-xs bg-amber-50/90 p-2 sm:p-2.5 rounded-2xl border border-amber-200">
+                    <div className="flex items-center gap-1.5 flex-wrap">
+                      <span className="font-bold text-red-700">
+                        Câu {(quizGame.currentIdx || 0) + 1}/{quizGame.questionIds?.length || 30}
+                      </span>
+                      {quizGame.examLabel && (
+                        <span className="px-2 py-0.5 rounded-full bg-rose-100 text-rose-700 text-[10px] font-bold">
+                          {quizGame.examLabel}
+                        </span>
+                      )}
+                      <span className="px-2 py-0.5 rounded-full bg-white border border-amber-300 text-[10px] font-medium text-amber-800">
+                        {currentQuiz.category}
+                      </span>
+                    </div>
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <span className="text-emerald-700 font-bold">Đúng: {quizGame.score || 0}</span>
+                      <span className={`font-bold flex items-center gap-1 ${quizTotalSecondsLeft <= 120 ? 'text-red-600 animate-pulse' : 'text-slate-700'}`}>
+                        <Clock className="w-3.5 h-3.5" />
+                        {formatMmSs(quizTotalSecondsLeft)}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => handleStartQuizRound(true)}
+                        className="text-[11px] text-rose-600 hover:underline flex items-center gap-1 cursor-pointer"
+                      >
+                        <RefreshCw className="w-3 h-3" />
+                        Đề mới
+                      </button>
+                      <button
+                        type="button"
+                        onClick={handleExitQuizRound}
+                        className="px-2 py-0.5 rounded-full bg-white border border-rose-200 text-[11px] font-bold text-slate-600 hover:bg-rose-100 hover:text-red-700 cursor-pointer"
+                      >
+                        ✕ Thoát
+                      </button>
+                    </div>
                   </div>
-                  <div className="flex items-center gap-2 sm:gap-3 flex-wrap">
-                    <span className="text-emerald-700 font-bold">Đúng: {quizGame.score || 0}</span>
-                    <span className={`font-bold flex items-center gap-1 ${quizTotalSecondsLeft <= 120 ? 'text-red-600 animate-pulse' : 'text-slate-700'}`}>
-                      <Clock className="w-3.5 h-3.5" />
-                      {formatMmSs(quizTotalSecondsLeft)}
-                    </span>
-                    <button
-                      type="button"
-                      onClick={handleStartQuizRound}
-                      className="text-[11px] text-rose-600 hover:underline flex items-center gap-1 cursor-pointer"
-                    >
-                      <RefreshCw className="w-3 h-3" />
-                      Đề mới
-                    </button>
-                    <button
-                      type="button"
-                      onClick={handleExitQuizRound}
-                      className="px-2.5 py-1 rounded-full bg-white border border-rose-200 text-[11px] font-bold text-slate-600 hover:bg-rose-100 hover:text-red-700 cursor-pointer"
-                    >
-                      ✕ Thoát
-                    </button>
+
+                  <div className="w-full h-1.5 bg-slate-100 rounded-full overflow-hidden">
+                    <div
+                      className={`h-full transition-all duration-500 ${
+                        quizTotalSecondsLeft <= 120 ? 'bg-red-500' : 'bg-amber-400'
+                      }`}
+                      style={{ width: `${Math.min(100, (quizTotalSecondsLeft / QUIZ_TOTAL_SECONDS) * 100)}%` }}
+                    />
                   </div>
                 </div>
 
-                <div className="w-full h-1.5 bg-slate-100 rounded-full overflow-hidden">
-                  <div
-                    className={`h-full transition-all duration-500 ${
-                      quizTotalSecondsLeft <= 120 ? 'bg-red-500' : 'bg-amber-400'
-                    }`}
-                    style={{ width: `${Math.min(100, (quizTotalSecondsLeft / QUIZ_TOTAL_SECONDS) * 100)}%` }}
-                  />
-                </div>
-
-                <div className="p-4 rounded-2xl bg-gradient-to-r from-rose-50 to-amber-50 border border-rose-200 font-serif font-bold text-sm sm:text-base text-slate-800">
+                <div className="shrink-0 max-h-32 overflow-y-auto p-3 sm:p-4 rounded-2xl bg-gradient-to-r from-rose-50 to-amber-50 border border-rose-200 font-serif font-medium text-xs sm:text-base text-slate-800">
                   {currentQuiz.q}
                 </div>
 
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                <div className="flex-1 min-h-0 grid grid-cols-1 sm:grid-cols-2 gap-1.5 sm:gap-2.5 content-center overflow-y-auto">
                   {currentQuiz.options.map((opt, idx) => {
                     const isPicked = quizGame.answeredOption === idx;
                     const isRightOpt = idx === currentQuiz.ans;
 
-                    let btnClass = 'bg-white hover:bg-rose-50 border-rose-200 text-slate-700 cursor-pointer';
+                    let btnClass = 'bg-white hover:bg-rose-50/70 border-rose-200 text-slate-700 cursor-pointer';
                     if (isQuizAnswered) {
                       if (isRightOpt) {
-                        btnClass = 'bg-emerald-50 border-emerald-400 text-emerald-800 ring-2 ring-emerald-200';
+                        btnClass = 'bg-emerald-50 border-emerald-400 text-emerald-800';
                       } else if (isPicked) {
                         btnClass = 'bg-rose-100 border-rose-400 text-rose-800';
                       } else {
@@ -3297,11 +5402,11 @@ export default function LovePlant() {
 
                     return (
                       <button
-                        key={idx}
+                        key={`${currentQuiz.id}-${idx}`}
                         type="button"
                         disabled={isQuizAnswered}
                         onClick={() => handleAnswerQuizOption(idx)}
-                        className={`p-3 rounded-xl border text-xs sm:text-sm font-semibold text-left transition ${btnClass}`}
+                        className={`p-2.5 sm:p-3 rounded-xl border text-xs sm:text-sm font-normal text-left transition focus:outline-none focus-visible:outline-none ${btnClass}`}
                       >
                         {String.fromCharCode(65 + idx)}. {opt}
                       </button>
@@ -3311,13 +5416,13 @@ export default function LovePlant() {
 
                 {isQuizAnswered && (
                   <div
-                    className={`p-3 rounded-2xl text-xs font-semibold border flex flex-wrap items-center justify-between gap-2 ${
+                    className={`shrink-0 p-2.5 rounded-2xl text-xs font-semibold border flex flex-wrap items-center justify-between gap-2 ${
                       quizGame.isCorrect
                         ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
                         : 'bg-rose-50 border-rose-200 text-rose-800'
                     }`}
                   >
-                    <span className="flex-1">
+                    <span className="flex-1 line-clamp-2">
                       {quizGame.isCorrect
                         ? `✅ ${quizGame.answeredBy} trả lời chính xác!`
                         : `❌ ${quizGame.answeredBy} chưa đúng! Đáp án: ${String.fromCharCode(65 + currentQuiz.ans)}. (${currentQuiz.hint})`}
@@ -3337,7 +5442,7 @@ export default function LovePlant() {
             )}
 
             {quizGame.status === 'finished' && (
-              <div className="p-5 rounded-2xl bg-gradient-to-r from-amber-50 to-rose-50 border-2 border-amber-300 text-center space-y-3 animate-in zoom-in-95">
+              <div className="flex-1 flex flex-col items-center justify-center p-5 rounded-3xl bg-gradient-to-r from-amber-50 to-rose-50 border-2 border-amber-300 text-center space-y-3 animate-in zoom-in-95">
                 <div className="text-4xl">🎓🏆</div>
                 <h5 className="font-serif font-bold text-red-700 text-base sm:text-lg">
                   Hoàn Thành Đề 30 Câu: Đúng {quizGame.score}/30 Câu!
@@ -3349,7 +5454,7 @@ export default function LovePlant() {
                 </p>
                 <button
                   type="button"
-                  onClick={handleStartQuizRound}
+                  onClick={() => handleStartQuizRound(true)}
                   className="px-6 py-2 rounded-full bg-red-600 text-white text-xs font-bold shadow hover:scale-105 transition cursor-pointer"
                 >
                   Làm Đề 30 Câu Mới 🔄
@@ -3359,40 +5464,46 @@ export default function LovePlant() {
           </div>
         )}
 
-        {/* TAB 3: RÚT LÌ XÌ (1 VÁN THƯỞNG/NGÀY) */}
+        {/* TAB 3: ĐẤU TRÍ RÚT LÌ XÌ 12 BAO (KHO BÁU VS PHÁO BẪY - ZIN MÀN HÌNH) */}
         {earnTab === 'lixi' && (
-          <div className="space-y-4 animate-in fade-in">
-            <div className="flex flex-wrap items-center justify-between gap-2 text-xs bg-red-50/80 p-3 rounded-2xl border border-amber-200">
-              <div className="flex items-center gap-2 font-bold text-red-700">
+          <div className="flex-1 min-h-0 flex flex-col justify-between gap-2 overflow-hidden animate-in fade-in">
+            <div className="shrink-0 flex flex-wrap items-center justify-between gap-1.5 text-xs bg-red-50/95 p-2 sm:p-2.5 rounded-2xl border border-amber-200">
+              <div className="flex items-center gap-1.5 font-bold text-red-700">
                 <Gift className="w-4 h-4 text-amber-600" />
-                <span>Rút Bao Lì Xì Đôi Ta (Thưởng: {lixiRoundsToday}/1 ván/ngày)</span>
+                <span>Đấu Trí 12 Bao ({lixiRoundsToday}/1 thưởng)</span>
               </div>
               {lixiGame.status === 'playing' && (
-                <div className="flex items-center gap-2">
-                  <span className={`font-bold ${lixiGame.turn === myRole ? 'text-emerald-700' : 'text-amber-700'}`}>
+                <div className="flex items-center gap-1.5">
+                  <span className="px-2 py-0.5 rounded-full bg-red-100 text-red-700 text-[10px] font-bold">
+                    🧨 Còn {remainingLixiBombs} bom
+                  </span>
+                  <span className={`text-[11px] font-bold ${lixiGame.turn === myRole ? 'text-emerald-700' : 'text-amber-700'}`}>
                     {lixiGame.turn === myRole
-                      ? '🧧 Tới lượt bạn rút!'
-                      : `⏳ Chờ ${lixiGame.turn === 'boy' ? boyName : girlName} rút...`}
+                      ? '🧧 Lượt bạn!'
+                      : `⏳ ${lixiGame.turn === 'boy' ? boyName : girlName}`}
                   </span>
                   <button
                     type="button"
-                    onClick={() => saveAndSync({ ...plantDataRef.current, lixiGame: { ...defaultPlant.lixiGame } })}
-                    className="px-2.5 py-0.5 rounded-full bg-white border border-amber-200 text-[11px] font-bold text-slate-600 hover:bg-rose-100 hover:text-red-700 cursor-pointer"
+                    onClick={() => {
+                      setLixiPeekMode(false);
+                      saveAndSync({ ...plantDataRef.current, lixiGame: { ...defaultPlant.lixiGame } });
+                    }}
+                    className="px-2 py-0.5 rounded-full bg-white border border-amber-200 text-[10px] font-bold text-slate-600 hover:bg-rose-100 hover:text-red-700 cursor-pointer"
                   >
-                    ✕ Thoát
+                    ✕
                   </button>
                 </div>
               )}
             </div>
 
             {lixiGame.status === 'idle' && (
-              <div className="p-5 rounded-2xl bg-gradient-to-br from-red-50 to-amber-50 border border-amber-200 text-center space-y-3">
-                <div className="text-3xl">🧧✨🌸</div>
-                <h5 className="font-serif font-bold text-base text-slate-800">
-                  Rút Bao Lì Xì Đầu Xuân (Chơi Chung 2 Máy)
+              <div className="flex-1 flex flex-col items-center justify-center p-4 sm:p-5 rounded-3xl bg-gradient-to-br from-red-50 via-white to-amber-50 border-2 border-amber-200 text-center space-y-3 shadow-inner">
+                <div className="text-4xl">🧧🧨🥷🛡️</div>
+                <h5 className="font-serif font-bold text-base sm:text-lg text-slate-800">
+                  Đấu Trí Lì Xì: Kho Báu vs Pháo Bẫy (2 Máy)
                 </h5>
-                <p className="text-xs text-slate-600 max-w-md mx-auto">
-                  Thay phiên mở 8 phong bao lì xì nhận Xu &amp; lượt chăm cây 🧧
+                <p className="text-xs text-slate-600 max-w-md mx-auto leading-relaxed">
+                  12 bao ẩn chứa <strong>👑 Hoàng Kim (+30đ)</strong>, <strong>🥷 Cướp điểm</strong>, <strong>⚡ Rút Kép</strong>, <strong>🛡️ Khiên</strong> &amp; <strong>2 quả 🧨 Pháo Xịt (-12đ)</strong>! Dùng quyền <strong>🔮 Soi Mật</strong> để né bẫy &amp; thắng đối phương!
                 </p>
                 <button
                   type="button"
@@ -3400,50 +5511,115 @@ export default function LovePlant() {
                   className="inline-flex items-center gap-2 px-6 py-2.5 rounded-full bg-gradient-to-r from-red-600 to-amber-500 text-white text-xs sm:text-sm font-bold shadow-lg hover:scale-105 transition cursor-pointer"
                 >
                   <Play className="w-4 h-4 fill-white" />
-                  <span>Bày 8 Bao Lì Xì Mới</span>
+                  <span>Bày 12 Bao Đấu Trí Ngay!</span>
                 </button>
               </div>
             )}
 
-            {lixiGame.status !== 'idle' && (
+            {lixiGame.status === 'playing' && (
               <>
-                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+                {/* Bảng tỷ số 2 người + Khiên */}
+                <div className="shrink-0 grid grid-cols-3 gap-1.5 items-center bg-gradient-to-r from-red-900 via-rose-900 to-red-900 text-amber-50 px-2.5 py-1.5 rounded-2xl border border-amber-300/70 text-xs">
+                  <div className={`text-left ${lixiGame.turn === 'boy' ? 'text-yellow-300 font-extrabold' : 'opacity-85'}`}>
+                    <div className="text-[10px] truncate">👑 {boyName}</div>
+                    <div className="text-sm font-extrabold">
+                      {lixiGame.scores?.boy || 0}đ {(lixiGame.shields?.boy || 0) > 0 ? '🛡️' : ''}
+                    </div>
+                  </div>
+
+                  <div className="text-center">
+                    <button
+                      type="button"
+                      disabled={myLixiPeekedInRound}
+                      onClick={() => setLixiPeekMode((v) => !v)}
+                      className={`px-2.5 py-1 rounded-full text-[10px] font-extrabold transition cursor-pointer ${
+                        myLixiPeekedInRound
+                          ? 'bg-white/10 text-white/50 cursor-not-allowed'
+                          : lixiPeekMode
+                          ? 'bg-sky-400 text-slate-950 ring-2 ring-sky-200 animate-pulse'
+                          : 'bg-amber-400 text-red-950 hover:scale-105 shadow'
+                      }`}
+                    >
+                      {myLixiPeekedInRound
+                        ? '🔮 Đã Soi'
+                        : lixiPeekMode
+                        ? '👆 Chọn bao để Soi'
+                        : '🔮 Soi Mật (1)'}
+                    </button>
+                  </div>
+
+                  <div className={`text-right ${lixiGame.turn === 'girl' ? 'text-yellow-300 font-extrabold' : 'opacity-85'}`}>
+                    <div className="text-[10px] truncate">{girlName} 🎀</div>
+                    <div className="text-sm font-extrabold">
+                      {(lixiGame.shields?.girl || 0) > 0 ? '🛡️ ' : ''}{lixiGame.scores?.girl || 0}đ
+                    </div>
+                  </div>
+                </div>
+
+                {/* 12 Phong Bao Lì Xì */}
+                <div className="flex-1 min-h-0 grid grid-cols-3 sm:grid-cols-4 gap-1.5 sm:gap-2">
                   {(lixiGame.envelopes || []).map((env, idx) => {
                     const isOpened = Boolean(env.openedBy);
-                    const canDraw = lixiGame.status === 'playing' && !isOpened && lixiGame.turn === myRole;
+                    const isPeekedByMe = myLixiPeekedInRound && lixiLocalPeek.idx === idx && !isOpened;
+                    const canClick =
+                      !isOpened &&
+                      (lixiPeekMode || lixiGame.turn === myRole);
+
                     return (
                       <button
                         key={env.id}
                         type="button"
-                        disabled={!canDraw}
+                        disabled={!canClick}
                         onClick={() => handleDrawLixiEnvelope(idx)}
-                        className={`rounded-2xl p-3 min-h-[115px] flex flex-col items-center justify-between border-2 transition ${
+                        className={`rounded-2xl p-1.5 sm:p-2.5 h-full flex flex-col items-center justify-between border-2 transition relative ${
                           isOpened
-                            ? 'bg-amber-50 border-amber-300 text-center'
-                            : canDraw
-                            ? 'bg-gradient-to-b from-red-600 to-red-800 border-amber-300 text-amber-100 shadow-md hover:-translate-y-1 cursor-pointer'
-                            : 'bg-red-800/80 border-amber-400/50 text-amber-100/80 cursor-not-allowed'
+                            ? env.isBomb
+                              ? 'bg-slate-900 border-red-400 text-white text-center'
+                              : 'bg-amber-50 border-amber-300 text-center'
+                            : isPeekedByMe
+                            ? lixiLocalPeek.isBomb
+                              ? 'bg-gradient-to-b from-slate-800 to-red-900 border-red-400 ring-2 ring-red-300 text-red-200 cursor-pointer'
+                              : 'bg-gradient-to-b from-red-600 to-emerald-700 border-emerald-300 ring-2 ring-emerald-200 text-emerald-100 cursor-pointer'
+                            : lixiPeekMode
+                            ? 'bg-gradient-to-b from-sky-700 to-indigo-900 border-sky-300 text-sky-100 shadow hover:scale-103 cursor-pointer'
+                            : canClick
+                            ? 'bg-gradient-to-b from-red-600 to-red-800 border-amber-300 text-amber-100 shadow-md hover:-translate-y-0.5 cursor-pointer'
+                            : 'bg-red-800/80 border-amber-400/45 text-amber-100/75 cursor-not-allowed'
                         }`}
                       >
                         {!isOpened ? (
                           <>
-                            <span className="text-[10px]">🌸 TẾT 🌸</span>
-                            <span className="w-9 h-9 rounded-full bg-amber-300 text-red-800 font-serif font-bold flex items-center justify-center">
+                            <span className="text-[9px] font-bold">
+                              {isPeekedByMe
+                                ? lixiLocalPeek.isBomb
+                                  ? '🧨 NGUY HIỂM!'
+                                  : '✅ AN TOÀN!'
+                                : lixiPeekMode
+                                ? '🔮 Bấm soi'
+                                : '🌸 TẾT'}
+                            </span>
+                            <span className="w-7 h-7 sm:w-9 sm:h-9 rounded-full bg-amber-300 text-red-800 font-serif font-bold text-xs sm:text-sm flex items-center justify-center">
                               {env.symbol}
                             </span>
-                            <span className="text-[10px] font-semibold">
-                              {canDraw ? 'Chạm rút' : 'Chờ lượt'}
+                            <span className="text-[9px] font-semibold">
+                              {lixiPeekMode ? 'Soi mật' : canClick ? 'Chạm rút' : 'Chờ lượt'}
                             </span>
                           </>
                         ) : (
                           <>
-                            <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-rose-100 text-rose-700">
-                              {env.openedBy === 'boy' ? `👑 ${boyName}` : `🎀 ${girlName}`}
+                            <span className="text-[9px] font-bold px-1.5 py-0.2 rounded-full bg-rose-100 text-rose-700 truncate max-w-full">
+                              {env.openedBy === 'boy'
+                                ? `👑 ${boyName}`
+                                : env.openedBy === 'girl'
+                                ? `🎀 ${girlName}`
+                                : '🧨 Bom ẩn'}
                             </span>
-                            <span className="text-[11px] font-bold text-red-700 leading-snug">
+                            <span className={`text-[10px] sm:text-[11px] font-bold leading-tight ${env.isBomb ? 'text-red-300' : 'text-red-700'}`}>
                               {env.text}
                             </span>
-                            <span className="text-[9px] text-emerald-600 font-bold">✓ Đã mở</span>
+                            <span className="text-[8px] font-bold opacity-80">
+                              {env.blockedByShield ? '🛡️ Đã đỡ!' : env.isBomb ? '💥 Bẫy' : '✓ Mở'}
+                            </span>
                           </>
                         )}
                       </button>
@@ -3452,230 +5628,321 @@ export default function LovePlant() {
                 </div>
 
                 {lixiGame.lastReveal && (
-                  <div className="p-2.5 rounded-xl bg-amber-50 border border-amber-200 text-xs font-semibold text-red-700 text-center">
-                    🎊 {lixiGame.lastReveal}
-                  </div>
-                )}
-
-                {lixiGame.status === 'finished' && (
-                  <div className="text-center">
-                    <button
-                      type="button"
-                      onClick={handleStartLixiRound}
-                      className="px-5 py-2 rounded-full bg-red-600 text-white text-xs font-bold shadow hover:scale-105 transition cursor-pointer"
-                    >
-                      Xáo 8 Bao Lì Xì Mới 🧧
-                    </button>
+                  <div className="shrink-0 p-1.5 sm:p-2 rounded-xl bg-amber-50 border border-amber-200 text-[11px] font-semibold text-red-700 text-center truncate">
+                    {lixiGame.lastReveal}
                   </div>
                 )}
               </>
             )}
-          </div>
-        )}
 
-        {/* TAB 4: ĐẬP SÂU KIỂU ĐẬP CHUỘT CHŨI ARCADE 25S */}
-        {earnTab === 'whack' && (
-          <div className="space-y-4 animate-in fade-in">
-            <div className="flex flex-wrap items-center justify-between gap-2 text-xs bg-gradient-to-r from-emerald-50 to-amber-50 p-3 rounded-2xl border border-emerald-200">
-              <div className="flex items-center gap-2 font-bold text-emerald-800">
-                <Zap className="w-4 h-4 text-amber-500" />
-                <span>Đập Sâu Vườn Đào • Thưởng: {whackRewardsToday}/2 ván/ngày</span>
-              </div>
-              <div className="text-[11px] font-bold text-slate-700">
-                Kỷ lục: 👑 {plantData.whackBest?.boy || 0}đ • 🎀 {plantData.whackBest?.girl || 0}đ
-              </div>
-            </div>
-
-            {!whackState.active ? (
-              <div className="p-5 rounded-3xl bg-gradient-to-b from-lime-50 via-emerald-50 to-amber-50 border-2 border-emerald-200 text-center space-y-3 shadow-inner">
-                <div className="flex items-center justify-center gap-2">
-                  <div className="w-12 h-12"><WhackSpriteSvg type="pest" /></div>
-                  <div className="w-12 h-12"><WhackSpriteSvg type="beetle" /></div>
-                  <div className="w-12 h-12"><WhackSpriteSvg type="king" /></div>
-                  <div className="w-12 h-12"><WhackSpriteSvg type="bomb" /></div>
+            {lixiGame.status === 'finished' && (
+              <div className="flex-1 flex flex-col items-center justify-center p-4 sm:p-5 rounded-3xl bg-gradient-to-r from-amber-50 via-rose-50 to-amber-50 border-2 border-amber-300 text-center space-y-2.5 animate-in zoom-in-95">
+                <div className="text-4xl">
+                  {lixiGame.winner === 'draw' ? '🤝🧧' : '🏆🧧'}
                 </div>
-                <h5 className="font-serif font-bold text-base text-slate-800">
-                  Đập Sâu Vườn Đào — Chuẩn Máy Đập Chuột Chũi! 🔨
+                <h5 className="font-serif font-bold text-red-700 text-base sm:text-lg">
+                  {lixiGame.winner === 'draw'
+                    ? 'Hòa Nhau Cân Tài Cân Sức!'
+                    : `${lixiGame.winner === 'boy' ? boyName : girlName} Thắng Ván Đấu Trí Lì Xì!`}
                 </h5>
-                <p className="text-xs text-slate-600 max-w-md mx-auto">
-                  25s • Né 💣 <strong>-4đ</strong> • ≥ 24đ: <strong>+12 Xu</strong> • ≥ 40đ: <strong>+22 Xu &amp; +1 Tưới</strong>
-                </p>
-                {whackState.resultMsg && (
-                  <div className="p-2.5 rounded-xl bg-white border border-emerald-300 text-xs font-bold text-emerald-800 shadow-2xs">
-                    {whackState.resultMsg}
+
+                <div className="grid grid-cols-2 gap-2 w-full max-w-xs mx-auto text-xs">
+                  <div className="p-2 rounded-2xl bg-white border border-rose-200">
+                    <div className="font-bold text-slate-700">👑 {boyName}</div>
+                    <div className="text-lg font-extrabold text-rose-600">{lixiGame.scores?.boy || 0}đ</div>
+                  </div>
+                  <div className="p-2 rounded-2xl bg-white border border-rose-200">
+                    <div className="font-bold text-slate-700">🎀 {girlName}</div>
+                    <div className="text-lg font-extrabold text-pink-600">{lixiGame.scores?.girl || 0}đ</div>
+                  </div>
+                </div>
+
+                {lixiGame.dareText && (
+                  <div className="p-2.5 rounded-2xl bg-rose-100/80 border border-rose-300 text-xs font-semibold text-rose-800 max-w-sm">
+                    {lixiGame.dareText}
                   </div>
                 )}
+
                 <button
                   type="button"
-                  onClick={handleStartWhack}
-                  className="inline-flex items-center gap-2 px-6 py-2.5 rounded-full bg-gradient-to-r from-emerald-500 via-green-600 to-teal-600 text-white text-xs sm:text-sm font-bold shadow-lg hover:scale-105 transition cursor-pointer"
+                  onClick={handleStartLixiRound}
+                  className="px-6 py-2 rounded-full bg-gradient-to-r from-red-600 to-amber-500 text-white text-xs font-bold shadow-lg hover:scale-105 transition cursor-pointer"
                 >
-                  <Play className="w-4 h-4 fill-white" />
-                  <span>{whackState.resultMsg ? 'Cầm Búa Đập Lại 🔄' : 'Cầm Búa Ra Vườn Đập Sâu!'}</span>
+                  Xáo 12 Bao Ván Mới 🧧
                 </button>
-              </div>
-            ) : (
-              <div
-                className={`relative p-3 sm:p-4 rounded-3xl border-4 shadow-xl transition-colors overflow-hidden select-none ${
-                  whackState.timeLeft <= 8
-                    ? 'bg-gradient-to-b from-amber-200 via-lime-300 to-emerald-600 border-amber-400'
-                    : 'bg-gradient-to-b from-sky-200 via-lime-300 to-emerald-600 border-amber-700/70'
-                }`}
-              >
-                {/* Bảng điểm gỗ kiểu máy Arcade */}
-                <div className="relative z-10 flex flex-wrap items-center justify-between gap-2 bg-gradient-to-r from-amber-900 via-amber-800 to-amber-900 text-amber-50 px-3 py-2 rounded-2xl border-2 border-amber-400 shadow-md mb-3">
-                  <div className="flex items-center gap-2">
-                    <span className="px-2.5 py-0.5 rounded-full bg-amber-950/80 border border-amber-400/60 font-extrabold text-xs text-yellow-300">
-                      ⭐ {whackState.score}đ
-                    </span>
-                    {whackState.combo >= 2 && (
-                      <span className="px-2.5 py-0.5 rounded-full bg-gradient-to-r from-orange-500 to-red-600 text-white font-bold text-[11px] animate-bounce shadow">
-                        🔥 x{whackState.combo} {whackState.combo >= 10 ? '(X2 ĐIỂM)' : whackState.combo >= 5 ? '(X1.5)' : ''}
-                      </span>
-                    )}
-                  </div>
-
-                  <div className="flex items-center gap-2">
-                    {whackState.timeLeft <= 8 && (
-                      <span className="text-[10px] font-extrabold text-yellow-200 bg-red-600 px-2 py-0.5 rounded-full animate-pulse">
-                        ⚡ FEVER!
-                      </span>
-                    )}
-                    <span
-                      className={`px-2.5 py-0.5 rounded-full font-extrabold text-xs flex items-center gap-1 ${
-                        whackState.timeLeft <= 5
-                          ? 'bg-red-600 text-white animate-pulse'
-                          : 'bg-amber-950/80 text-emerald-300 border border-emerald-400/40'
-                      }`}
-                    >
-                      <Clock className="w-3.5 h-3.5" />
-                      {whackState.timeLeft}s
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() =>
-                        setWhackState((prev) => ({
-                          ...prev,
-                          active: false,
-                          timeLeft: WHACK_SECONDS,
-                          cells: Array(9).fill(null),
-                          malletHole: null,
-                          resultMsg: 'Đã thoát lượt Đập Sâu.',
-                        }))
-                      }
-                      className="px-2.5 py-0.5 rounded-full bg-amber-950/70 border border-amber-400/60 text-amber-100 hover:bg-red-700 text-[11px] font-bold cursor-pointer"
-                    >
-                      ✕ Thoát
-                    </button>
-                  </div>
-                </div>
-
-                {/* Sân cỏ 9 ụ đất 3D Đập Chuột Chũi */}
-                <div className="grid grid-cols-3 gap-2.5 sm:gap-3.5 max-w-sm mx-auto pt-3 pb-1">
-                  {whackState.cells.map((cell, idx) => {
-                    const fb = whackState.hitFeedback[idx];
-                    const isSwingingHere = whackState.malletHole?.idx === idx;
-                    return (
-                      <button
-                        key={idx}
-                        type="button"
-                        onClick={() => handleHitWhackCell(idx)}
-                        className="relative h-24 sm:h-28 flex flex-col items-center justify-end cursor-pointer focus:outline-none group"
-                      >
-                        {/* Tia sao & Điểm bay lên khi đập trúng */}
-                        {fb && (
-                          <div className="pointer-events-none absolute -top-2 inset-x-0 z-30 flex flex-col items-center">
-                            {fb.tone !== 'miss' && (
-                              <div
-                                className={`w-12 h-12 rounded-full border-4 animate-hit-burst absolute top-5 ${
-                                  fb.tone === 'bomb'
-                                    ? 'border-red-500 bg-red-500/30'
-                                    : 'border-yellow-300 bg-yellow-300/30'
-                                }`}
-                              />
-                            )}
-                            <span
-                              key={fb.uid}
-                              className={`animate-whack-score px-2 py-0.5 rounded-full text-xs font-extrabold shadow-md border ${
-                                fb.tone === 'bomb'
-                                  ? 'bg-red-600 text-white border-red-200'
-                                  : fb.tone === 'miss'
-                                  ? 'bg-stone-700/85 text-stone-100 border-stone-400 text-[10px]'
-                                  : fb.tone === 'great'
-                                  ? 'bg-gradient-to-r from-amber-400 to-orange-500 text-red-950 border-yellow-100'
-                                  : 'bg-emerald-500 text-white border-emerald-200'
-                              }`}
-                            >
-                              {fb.text}
-                            </span>
-                          </div>
-                        )}
-
-                        {/* Cây búa gỗ đập xuống hố */}
-                        {isSwingingHere && (
-                          <div
-                            key={whackState.malletHole.uid}
-                            className="pointer-events-none absolute -top-5 -right-2 z-40 animate-mallet-smash"
-                          >
-                            <WoodenMalletSvg />
-                          </div>
-                        )}
-
-                        {/* Miệng hố đất tối phía sau */}
-                        <div className="w-[88%] h-7 rounded-[50%] bg-gradient-to-b from-stone-950 via-amber-950 to-stone-900 border-2 border-amber-950/90 shadow-inner relative z-0" />
-
-                        {/* Khe cắt để con sâu trồi từ dưới hố đất lên mượt mà */}
-                        <div className="pointer-events-none absolute bottom-3.5 inset-x-0 h-20 sm:h-24 overflow-hidden flex items-end justify-center z-10">
-                          {cell && (
-                            <div
-                              key={cell.uid}
-                              className="animate-mole-pop flex flex-col items-center translate-y-2"
-                            >
-                              <WhackSpriteSvg type={cell.type} />
-                            </div>
-                          )}
-                        </div>
-
-                        {/* Gò đất nâu 3D + cỏ xanh chắn phía trước miệng hố */}
-                        <div className="pointer-events-none relative z-20 -mt-3.5 w-[94%] h-6 rounded-b-2xl rounded-t-[50%] bg-gradient-to-b from-amber-700 via-amber-800 to-amber-950 border-t-2 border-amber-500/70 shadow-md flex items-center justify-between px-2">
-                          <span className="w-2 h-2 rounded-full bg-amber-600/70" />
-                          {cell ? (
-                            <span
-                              className={`text-[9px] font-extrabold px-1.5 rounded-full shadow-2xs ${
-                                cell.type === 'bomb'
-                                  ? 'bg-red-600 text-white'
-                                  : cell.type === 'king'
-                                  ? 'bg-yellow-300 text-red-900'
-                                  : 'bg-amber-950/80 text-amber-100'
-                              }`}
-                            >
-                              {cell.badge}
-                            </span>
-                          ) : (
-                            <span className="w-3 h-1 rounded-full bg-amber-950/40" />
-                          )}
-                          <span className="w-1.5 h-1.5 rounded-full bg-amber-600/70" />
-                        </div>
-                      </button>
-                    );
-                  })}
-                </div>
               </div>
             )}
           </div>
         )}
 
-        {/* TAB 5: MẬT MÃ RƯƠNG KHO BÁU IQ (CO-OP MASTERMIND 2 CHẾ ĐỘ) + NHIỆM VỤ */}
+        {/* TAB 4: ĐẬP SÂU ĐẤU TRƯỜNG GANH ĐUA (THƯỜNG 25S / KHÓ 30S - ZIN MÀN HÌNH) */}
+        {earnTab === 'whack' && (
+          <div className="flex-1 min-h-0 flex flex-col justify-between gap-2 overflow-hidden animate-in fade-in">
+            <div className="shrink-0 flex flex-wrap items-center justify-between gap-1.5 text-xs bg-gradient-to-r from-emerald-50 to-amber-50 p-2 rounded-2xl border border-emerald-200">
+              <div className="flex items-center gap-1.5 font-bold text-emerald-800">
+                <Zap className="w-4 h-4 text-amber-500" />
+                <span>Thưởng: {whackRewardsToday}/2 • Phá kỷ lục +8 Xu 🏆</span>
+              </div>
+              <div className="text-[10px] sm:text-[11px] font-bold text-slate-700 flex items-center gap-2">
+                <span>🌱 👑{plantData.whackBest?.boy || 0} / 🎀{plantData.whackBest?.girl || 0}</span>
+                <span className="text-red-700">🔥 👑{plantData.whackHardBest?.boy || 0} / 🎀{plantData.whackHardBest?.girl || 0}</span>
+              </div>
+            </div>
+
+            {!whackState.active ? (
+              <div className="flex-1 flex flex-col items-center justify-center p-4 sm:p-5 rounded-3xl bg-gradient-to-b from-lime-50 via-emerald-50 to-amber-50 border-2 border-emerald-200 text-center space-y-2.5 shadow-inner">
+                <div className="flex items-center justify-center gap-1.5">
+                  <div className="w-10 h-10 sm:w-12 sm:h-12"><WhackSpriteSvg type="armored" hp={2} /></div>
+                  <div className="w-10 h-10 sm:w-12 sm:h-12"><WhackSpriteSvg type="king" /></div>
+                  <div className="w-10 h-10 sm:w-12 sm:h-12"><WhackSpriteSvg type="lightning" /></div>
+                  <div className="w-10 h-10 sm:w-12 sm:h-12"><WhackSpriteSvg type="bee" /></div>
+                  <div className="w-10 h-10 sm:w-12 sm:h-12"><WhackSpriteSvg type="bomb" /></div>
+                </div>
+                <h5 className="font-serif font-bold text-sm sm:text-base text-slate-800">
+                  Đập Sâu Đấu Trường — Tranh Ngôi Vô Địch Đôi Ta! 🔨
+                </h5>
+                <p className="text-[11px] text-slate-600 max-w-md mx-auto leading-snug">
+                  <strong>🛡️ Giáp</strong> đập 2 hit (+8đ) • <strong>⚡ Sét</strong> x2 điểm 5s • Né <strong>🐝 Ong (-5đ)</strong> &amp; <strong>💣 Bom (-6đ)</strong> • Đập hụt hố trống bị mất Combo!
+                </p>
+
+                {whackState.resultMsg && (
+                  <div className="p-2 rounded-xl bg-white border border-emerald-300 text-xs font-bold text-emerald-800 shadow-2xs max-w-md">
+                    {whackState.resultMsg}
+                  </div>
+                )}
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 w-full max-w-md pt-1">
+                  <button
+                    type="button"
+                    onClick={() => handleStartWhack('normal')}
+                    className="p-3 rounded-2xl bg-gradient-to-r from-emerald-500 to-teal-600 text-white text-xs font-bold shadow-md hover:scale-103 active:scale-95 transition cursor-pointer text-left"
+                  >
+                    <div className="text-sm">🌱 Vườn Thường (25s)</div>
+                    <div className="text-[10px] opacity-90 mt-0.5">
+                      Kỷ lục {partnerName}: {plantData.whackBest?.[partnerRole] || 0}đ • Thưởng đến +22 Xu
+                    </div>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleStartWhack('hard')}
+                    className="p-3 rounded-2xl bg-gradient-to-r from-red-600 via-orange-600 to-amber-500 text-white text-xs font-bold shadow-lg hover:scale-103 active:scale-95 transition cursor-pointer text-left border border-amber-200/70"
+                  >
+                    <div className="text-sm">🔥 Đấu Trường Khó (30s • 4❤️)</div>
+                    <div className="text-[10px] text-amber-100 mt-0.5">
+                      Kỷ lục {partnerName}: {plantData.whackHardBest?.[partnerRole] || 0}đ • Thưởng +32 Xu &amp; +2 lượt
+                    </div>
+                  </button>
+                </div>
+              </div>
+            ) : (
+              (() => {
+                const isHardMode = whackState.mode === 'hard';
+                const rivalBest =
+                  (isHardMode
+                    ? plantData.whackHardBest?.[partnerRole]
+                    : plantData.whackBest?.[partnerRole]) || 0;
+                const racePct = rivalBest > 0 ? Math.min(100, Math.round((whackState.score / rivalBest) * 100)) : 100;
+                const isAheadOfRival = whackState.score > rivalBest;
+                const isFuryNow = Boolean(whackState.isFuryActive);
+
+                return (
+                  <div
+                    className={`flex-1 min-h-0 flex flex-col justify-between relative p-2.5 sm:p-4 rounded-3xl border-4 shadow-xl transition-colors overflow-hidden select-none ${
+                      isFuryNow
+                        ? 'bg-gradient-to-b from-yellow-200 via-amber-300 to-orange-500 border-yellow-300'
+                        : whackState.timeLeft <= 8
+                        ? 'bg-gradient-to-b from-amber-200 via-lime-300 to-emerald-600 border-amber-400'
+                        : 'bg-gradient-to-b from-sky-200 via-lime-300 to-emerald-600 border-amber-700/70'
+                    }`}
+                  >
+                    <div className="shrink-0 space-y-1.5 relative z-10">
+                      <div className="flex flex-wrap items-center justify-between gap-1.5 bg-gradient-to-r from-amber-900 via-amber-800 to-amber-900 text-amber-50 px-3 py-1.5 rounded-2xl border-2 border-amber-400 shadow-md">
+                        <div className="flex items-center gap-1.5">
+                          <span className="px-2.5 py-0.5 rounded-full bg-amber-950/80 border border-amber-400/60 font-extrabold text-xs text-yellow-300">
+                            ⭐ {whackState.score}đ
+                          </span>
+                          {whackState.combo >= 2 && (
+                            <span className="px-2 py-0.5 rounded-full bg-gradient-to-r from-orange-500 to-red-600 text-white font-bold text-[10px] animate-bounce shadow">
+                              🔥x{whackState.combo}{whackState.combo >= 10 ? '(X2)' : whackState.combo >= 5 ? '(X1.5)' : ''}
+                            </span>
+                          )}
+                          {isFuryNow && (
+                            <span className="px-2 py-0.5 rounded-full bg-yellow-300 text-red-950 font-extrabold text-[10px] animate-pulse">
+                              ⚡ X2 FURY
+                            </span>
+                          )}
+                        </div>
+
+                        <div className="flex items-center gap-1.5">
+                          {isHardMode && (
+                            <span className="px-2 py-0.5 rounded-full bg-red-950/80 border border-rose-400/50 text-[10px] font-bold text-rose-200">
+                              ❤️ {whackState.lives}/{WHACK_HARD_LIVES}
+                            </span>
+                          )}
+                          <span
+                            className={`px-2 py-0.5 rounded-full font-extrabold text-xs flex items-center gap-1 ${
+                              whackState.timeLeft <= 5
+                                ? 'bg-red-600 text-white animate-pulse'
+                                : 'bg-amber-950/80 text-emerald-300 border border-emerald-400/40'
+                            }`}
+                          >
+                            <Clock className="w-3 h-3" />
+                            {whackState.timeLeft}s
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setWhackState((prev) => ({
+                                ...prev,
+                                active: false,
+                                endedNaturally: false,
+                                timeLeft: WHACK_SECONDS,
+                                cells: Array(9).fill(null),
+                                malletHole: null,
+                                resultMsg: 'Đã thoát lượt Đập Sâu.',
+                              }))
+                            }
+                            className="px-2 py-0.5 rounded-full bg-amber-950/70 border border-amber-400/60 text-amber-100 hover:bg-red-700 text-[10px] font-bold cursor-pointer"
+                          >
+                            ✕
+                          </button>
+                        </div>
+                      </div>
+
+                      {/* Thanh Ganh Đua Trực Tiếp Với Đối Phương */}
+                      <div className="px-2.5 py-1 rounded-xl bg-black/45 text-white flex items-center gap-2 text-[10px] font-bold">
+                        <span className="shrink-0">
+                          {rivalBest === 0
+                            ? '🏁 Tạo kỷ lục đầu tiên!'
+                            : isAheadOfRival
+                            ? `👑 Đã vượt ${partnerName} (${rivalBest}đ)!`
+                            : `⚔️ Đua ${partnerName}: thiếu ${rivalBest - whackState.score + 1}đ`}
+                        </span>
+                        <div className="flex-1 h-1.5 rounded-full bg-white/20 overflow-hidden">
+                          <div
+                            className={`h-full rounded-full transition-all duration-200 ${
+                              isAheadOfRival ? 'bg-yellow-300' : 'bg-emerald-400'
+                            }`}
+                            style={{ width: `${racePct}%` }}
+                          />
+                        </div>
+                      </div>
+                    </div>
+
+                    {/* Banner nổi chúc mừng ngay lúc vừa vượt kỷ lục đối phương giữa trận */}
+                    {whackState.showOvertakeBanner && (
+                      <div className="pointer-events-none absolute top-14 inset-x-0 z-40 flex justify-center animate-bounce">
+                        <span className="px-3.5 py-1 rounded-full bg-gradient-to-r from-yellow-300 via-amber-400 to-orange-500 text-red-950 font-extrabold text-xs border-2 border-white shadow-xl">
+                          👑 VƯỢT KỶ LỤC {partnerName.toUpperCase()}! 🔥
+                        </span>
+                      </div>
+                    )}
+
+                    {/* Sân cỏ 9 ụ đất 3D Đập Chuột Chũi căn giữa không scroll */}
+                    <div className="flex-1 min-h-0 grid grid-cols-3 gap-2 sm:gap-3.5 max-w-sm w-full mx-auto items-center pt-1">
+                      {whackState.cells.map((cell, idx) => {
+                        const fb = whackState.hitFeedback[idx];
+                        const isSwingingHere = whackState.malletHole?.idx === idx;
+                        return (
+                          <button
+                            key={idx}
+                            type="button"
+                            onClick={() => handleHitWhackCell(idx)}
+                            className="relative h-20 sm:h-25 flex flex-col items-center justify-end cursor-pointer focus:outline-none group"
+                          >
+                            {fb && (
+                              <div className="pointer-events-none absolute -top-2 inset-x-0 z-30 flex flex-col items-center">
+                                {fb.tone !== 'miss' && (
+                                  <div
+                                    className={`w-12 h-12 rounded-full border-4 animate-hit-burst absolute top-5 ${
+                                      fb.tone === 'bomb'
+                                        ? 'border-red-500 bg-red-500/30'
+                                        : 'border-yellow-300 bg-yellow-300/30'
+                                    }`}
+                                  />
+                                )}
+                                <span
+                                  key={fb.uid}
+                                  className={`animate-whack-score px-2 py-0.5 rounded-full text-xs font-extrabold shadow-md border ${
+                                    fb.tone === 'bomb'
+                                      ? 'bg-red-600 text-white border-red-200'
+                                      : fb.tone === 'miss'
+                                      ? 'bg-stone-700/85 text-stone-100 border-stone-400 text-[10px]'
+                                      : fb.tone === 'great'
+                                      ? 'bg-gradient-to-r from-amber-400 to-orange-500 text-red-950 border-yellow-100'
+                                      : 'bg-emerald-500 text-white border-emerald-200'
+                                  }`}
+                                >
+                                  {fb.text}
+                                </span>
+                              </div>
+                            )}
+
+                            {isSwingingHere && (
+                              <div
+                                key={whackState.malletHole.uid}
+                                className="pointer-events-none absolute -top-5 -right-2 z-40 animate-mallet-smash"
+                              >
+                                <WoodenMalletSvg />
+                              </div>
+                            )}
+
+                            <div className="w-[88%] h-6 sm:h-7 rounded-[50%] bg-gradient-to-b from-stone-950 via-amber-950 to-stone-900 border-2 border-amber-950/90 shadow-inner relative z-0" />
+
+                            <div className="pointer-events-none absolute bottom-3 inset-x-0 h-16 sm:h-20 overflow-hidden flex items-end justify-center z-10">
+                              {cell && (
+                                <div
+                                  key={cell.uid}
+                                  className="animate-mole-pop flex flex-col items-center translate-y-2"
+                                >
+                                  <WhackSpriteSvg type={cell.type} hp={cell.hp || 1} />
+                                </div>
+                              )}
+                            </div>
+
+                            <div className="pointer-events-none relative z-20 -mt-3.5 w-[94%] h-5 sm:h-6 rounded-b-2xl rounded-t-[50%] bg-gradient-to-b from-amber-700 via-amber-800 to-amber-950 border-t-2 border-amber-500/70 shadow-md flex items-center justify-between px-2">
+                              <span className="w-2 h-2 rounded-full bg-amber-600/70" />
+                              {cell ? (
+                                <span
+                                  className={`text-[8px] sm:text-[9px] font-extrabold px-1.5 rounded-full shadow-2xs ${
+                                    cell.type === 'bomb' || cell.type === 'bee'
+                                      ? 'bg-red-600 text-white'
+                                      : cell.type === 'king' || cell.type === 'lightning'
+                                      ? 'bg-yellow-300 text-red-900'
+                                      : cell.type === 'armored'
+                                      ? 'bg-slate-200 text-slate-900'
+                                      : 'bg-amber-950/80 text-amber-100'
+                                  }`}
+                                >
+                                  {cell.badge}
+                                </span>
+                              ) : (
+                                <span className="w-3 h-1 rounded-full bg-amber-950/40" />
+                              )}
+                              <span className="w-1.5 h-1.5 rounded-full bg-amber-600/70" />
+                            </div>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                );
+              })()
+            )}
+          </div>
+        )}
+
+        {/* TAB 5: MẬT MÃ RƯƠNG KHO BÁU IQ (ZIN MÀN HÌNH) */}
         {earnTab === 'coop' && (
-          <div className="space-y-4 animate-in fade-in">
+          <div className="flex-1 min-h-0 flex flex-col overflow-hidden animate-in fade-in">
             <div
-              className="p-4 sm:p-5 rounded-3xl border-2 border-b-[5px] border-amber-400/75 text-amber-50 space-y-3.5 shadow-xl"
+              className="flex-1 min-h-0 flex flex-col justify-between p-3 sm:p-4 rounded-3xl border-2 border-b-[5px] border-amber-400/75 text-amber-50 gap-2 shadow-xl overflow-hidden"
               style={{
                 background: 'radial-gradient(circle at top, #4a0e1f 0%, #260711 65%, #16040a 100%)',
               }}
             >
               {/* Header Két Kho Báu */}
-              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-amber-400/25 pb-2.5">
+              <div className="shrink-0 flex flex-wrap items-center justify-between gap-2 border-b border-amber-400/25 pb-2">
                 <div className="flex items-center gap-2">
                   <div className="w-7 h-7 rounded-full bg-amber-400/20 border border-amber-300/60 flex items-center justify-center">
                     <Lock className="w-3.5 h-3.5 text-amber-300" />
@@ -3714,7 +5981,7 @@ export default function LovePlant() {
 
               {/* Hàng ổ khóa vàng đỉnh Rương */}
               {codeGame.status !== 'idle' && (
-                <div className="flex items-center justify-center gap-2 py-1">
+                <div className="shrink-0 flex items-center justify-center gap-2 py-0.5">
                   {Array.from({ length: activeCodeMode.slots }).map((_, idx) => {
                     const isWon = codeGame.status === 'won';
                     const isLost = codeGame.status === 'lost';
@@ -3728,11 +5995,11 @@ export default function LovePlant() {
                     return (
                       <div
                         key={idx}
-                        className={`w-11 h-12 rounded-xl border-2 flex items-center justify-center shadow-inner transition ${
+                        className={`w-10 h-11 rounded-xl border-2 flex items-center justify-center shadow-inner transition ${
                           isWon
-                            ? 'bg-emerald-500/25 border-emerald-300 text-xl'
+                            ? 'bg-emerald-500/25 border-emerald-300 text-lg'
                             : sym
-                            ? 'bg-amber-400/25 border-amber-300 text-xl'
+                            ? 'bg-amber-400/25 border-amber-300 text-lg'
                             : 'bg-black/45 border-amber-400/45 text-amber-300/80 text-sm'
                         }`}
                       >
@@ -3744,13 +6011,13 @@ export default function LovePlant() {
               )}
 
               {codeGame.status === 'idle' && (
-                <div className="text-center space-y-3 py-2">
-                  <div className="text-3xl">🔐💎👑</div>
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 max-w-md mx-auto">
+                <div className="flex-1 flex flex-col items-center justify-center text-center space-y-4">
+                  <div className="text-4xl">🔐💎👑</div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 w-full max-w-md mx-auto">
                     <button
                       type="button"
                       onClick={() => handleStartCodeGame('normal')}
-                      className="p-3 rounded-2xl bg-gradient-to-b from-amber-500 to-amber-600 hover:from-amber-400 hover:to-amber-500 text-red-950 font-bold text-xs shadow-lg border border-amber-200 cursor-pointer transition hover:scale-103"
+                      className="p-3.5 rounded-2xl bg-gradient-to-b from-amber-500 to-amber-600 hover:from-amber-400 hover:to-amber-500 text-red-950 font-bold text-xs shadow-lg border border-amber-200 cursor-pointer transition hover:scale-103"
                     >
                       <div className="text-sm">🔓 Chuẩn (4 Ô • 840 Mã)</div>
                       <div className="text-[10px] opacity-85 mt-0.5">+14 đến +20 Xu • Có 1 gợi ý</div>
@@ -3759,7 +6026,7 @@ export default function LovePlant() {
                     <button
                       type="button"
                       onClick={() => handleStartCodeGame('iq')}
-                      className="p-3 rounded-2xl bg-gradient-to-b from-rose-600 to-red-700 hover:from-rose-500 hover:to-red-600 text-white font-bold text-xs shadow-lg border border-amber-300/70 cursor-pointer transition hover:scale-103"
+                      className="p-3.5 rounded-2xl bg-gradient-to-b from-rose-600 to-red-700 hover:from-rose-500 hover:to-red-600 text-white font-bold text-xs shadow-lg border border-amber-300/70 cursor-pointer transition hover:scale-103"
                     >
                       <div className="text-sm">🧠 Siêu IQ (5 Ô • 2.520 Mã)</div>
                       <div className="text-[10px] text-amber-200 mt-0.5">+32 Xu, +28 EXP, +1 Tưới • Không gợi ý</div>
@@ -3769,22 +6036,22 @@ export default function LovePlant() {
               )}
 
               {codeGame.status !== 'idle' && (
-                <div className="space-y-3">
-                  {/* Lịch sử các lần đoán đồng bộ 2 máy + Đèn LED Logic */}
-                  <div className="space-y-1.5 max-h-56 overflow-y-auto pr-0.5">
+                <div className="flex-1 min-h-0 flex flex-col justify-between gap-2 overflow-hidden">
+                  {/* Lịch sử các lần đoán co giãn ở giữa */}
+                  <div className="flex-1 min-h-[64px] overflow-y-auto overscroll-contain space-y-1.5 pr-0.5">
                     {(codeGame.attempts || []).length === 0 ? (
-                      <div className="p-3 rounded-xl bg-black/25 border border-dashed border-amber-400/35 text-center text-[11px] text-amber-100/75">
+                      <div className="h-full flex items-center justify-center p-3 rounded-xl bg-black/25 border border-dashed border-amber-400/35 text-center text-[11px] text-amber-100/75">
                         Chọn {activeCodeMode.slots} biểu tượng khác nhau bên dưới để mở khóa rương ✨
                       </div>
                     ) : (
                       (codeGame.attempts || []).map((att, idx) => (
                         <div
                           key={idx}
-                          className="flex flex-wrap items-center justify-between gap-2 p-2 rounded-xl bg-black/35 border border-amber-400/25"
+                          className="flex flex-wrap items-center justify-between gap-2 p-1.5 sm:p-2 rounded-xl bg-black/35 border border-amber-400/25"
                         >
                           <div className="flex items-center gap-1.5">
                             <span className="text-[10px] font-bold text-amber-300/75 w-4">#{idx + 1}</span>
-                            <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-amber-400/20 text-amber-200 truncate max-w-[68px]">
+                            <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-amber-400/20 text-amber-200 truncate max-w-[60px]">
                               {att.by === 'boy' ? '👑' : '🎀'} {att.byName}
                             </span>
                             <div className="flex items-center gap-1">
@@ -3793,7 +6060,7 @@ export default function LovePlant() {
                                 return (
                                   <span
                                     key={sIdx}
-                                    className={`w-7 h-7 rounded-lg border flex items-center justify-center text-sm ${sym?.chipBg || 'bg-white'}`}
+                                    className={`w-6 h-6 sm:w-7 sm:h-7 rounded-lg border flex items-center justify-center text-xs sm:text-sm ${sym?.chipBg || 'bg-white'}`}
                                   >
                                     {sym?.emoji || '?'}
                                   </span>
@@ -3802,19 +6069,18 @@ export default function LovePlant() {
                             </div>
                           </div>
 
-                          {/* Đèn LED Logic Mastermind */}
-                          <div className="flex items-center gap-2">
+                          <div className="flex items-center gap-1.5">
                             <div className="flex items-center gap-1">
                               {Array.from({ length: att.exact || 0 }).map((_, d) => (
-                                <span key={`g-${d}`} className="w-2.5 h-2.5 rounded-full bg-emerald-400 shadow-[0_0_6px_#34d399]" />
+                                <span key={`g-${d}`} className="w-2 h-2 sm:w-2.5 sm:h-2.5 rounded-full bg-emerald-400 shadow-[0_0_6px_#34d399]" />
                               ))}
                               {Array.from({ length: att.near || 0 }).map((_, d) => (
-                                <span key={`y-${d}`} className="w-2.5 h-2.5 rounded-full bg-amber-400 shadow-[0_0_6px_#fbbf24]" />
+                                <span key={`y-${d}`} className="w-2 h-2 sm:w-2.5 sm:h-2.5 rounded-full bg-amber-400 shadow-[0_0_6px_#fbbf24]" />
                               ))}
                               {Array.from({
                                 length: Math.max(0, activeCodeMode.slots - (att.exact || 0) - (att.near || 0)),
                               }).map((_, d) => (
-                                <span key={`n-${d}`} className="w-2.5 h-2.5 rounded-full bg-white/15" />
+                                <span key={`n-${d}`} className="w-2 h-2 sm:w-2.5 sm:h-2.5 rounded-full bg-white/15" />
                               ))}
                             </div>
                             <span className="text-[10px] font-bold text-amber-100/90 tabular-nums">
@@ -3826,13 +6092,12 @@ export default function LovePlant() {
                     )}
                   </div>
 
-                  {/* Thanh đánh dấu loại trừ IQ & Khay chọn */}
+                  {/* Khay chọn khóa cố định đáy rương */}
                   {codeGame.status === 'playing' && (
-                    <div className="p-3 rounded-2xl bg-black/35 border border-amber-400/40 space-y-2.5">
-                      {/* Bảng nháp loại trừ IQ */}
-                      <div className="flex items-center justify-between gap-2 flex-wrap">
+                    <div className="shrink-0 p-2.5 rounded-2xl bg-black/35 border border-amber-400/40 space-y-2">
+                      <div className="flex items-center justify-between gap-1.5 flex-wrap">
                         <div className="flex items-center gap-1 flex-wrap">
-                          <span className="text-[10px] text-amber-200/80 font-semibold mr-0.5">Nháp IQ:</span>
+                          <span className="text-[10px] text-amber-200/80 font-semibold mr-0.5">Nháp:</span>
                           {CODE_SYMBOLS.map((sym) => {
                             const note = codeNotes[sym.id];
                             return (
@@ -3860,7 +6125,7 @@ export default function LovePlant() {
                           <button
                             type="button"
                             onClick={handleUseCodeHint}
-                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-sky-400/20 border border-sky-300/50 hover:bg-sky-400/30 text-sky-200 text-[10px] font-bold cursor-pointer"
+                            className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-sky-400/20 border border-sky-300/50 hover:bg-sky-400/30 text-sky-200 text-[10px] font-bold cursor-pointer"
                           >
                             <Lightbulb className="w-3 h-3 text-amber-300" />
                             <span>Soi 1 ô</span>
@@ -3868,8 +6133,7 @@ export default function LovePlant() {
                         )}
                       </div>
 
-                      {/* Các ô khóa đang lắp */}
-                      <div className={`grid gap-2 mx-auto ${activeCodeMode.slots === 5 ? 'grid-cols-5 max-w-sm' : 'grid-cols-4 max-w-xs'}`}>
+                      <div className={`grid gap-1.5 mx-auto ${activeCodeMode.slots === 5 ? 'grid-cols-5 max-w-sm' : 'grid-cols-4 max-w-xs'}`}>
                         {Array.from({ length: activeCodeMode.slots }).map((_, slotIdx) => {
                           const symId = codeDraft[slotIdx];
                           const sym = CODE_SYMBOLS.find((s) => s.id === symId);
@@ -3879,7 +6143,7 @@ export default function LovePlant() {
                               key={slotIdx}
                               type="button"
                               onClick={() => handleClearCodeSlot(slotIdx)}
-                              className={`h-12 sm:h-13 rounded-xl border-2 flex flex-col items-center justify-center transition cursor-pointer ${
+                              className={`h-10 sm:h-11 rounded-xl border-2 flex flex-col items-center justify-center transition cursor-pointer ${
                                 sym
                                   ? `${sym.chipBg} shadow-md hover:scale-95`
                                   : isHintedSlot
@@ -3888,7 +6152,7 @@ export default function LovePlant() {
                               }`}
                             >
                               {sym ? (
-                                <span className="text-xl">{sym.emoji}</span>
+                                <span className="text-lg">{sym.emoji}</span>
                               ) : (
                                 <span className="text-[10px] font-bold">
                                   {isHintedSlot
@@ -3901,7 +6165,6 @@ export default function LovePlant() {
                         })}
                       </div>
 
-                      {/* Bảng 7 biểu tượng để chọn */}
                       <div className="grid grid-cols-7 gap-1">
                         {CODE_SYMBOLS.map((sym) => {
                           const selected = codeDraft.slice(0, activeCodeMode.slots).includes(sym.id);
@@ -3911,7 +6174,7 @@ export default function LovePlant() {
                               key={sym.id}
                               type="button"
                               onClick={() => handlePickCodeSymbol(sym.id)}
-                              className={`py-2 px-0.5 rounded-xl border text-center transition cursor-pointer ${
+                              className={`py-1.5 px-0.5 rounded-xl border text-center transition cursor-pointer ${
                                 selected
                                   ? 'bg-amber-400 border-yellow-200 text-red-950 shadow-inner scale-95 ring-2 ring-yellow-200/60'
                                   : ruledOut
@@ -3919,18 +6182,18 @@ export default function LovePlant() {
                                   : `${sym.chipBg} hover:scale-105 shadow-xs`
                               }`}
                             >
-                              <div className="text-lg sm:text-xl leading-none">{sym.emoji}</div>
+                              <div className="text-base sm:text-lg leading-none">{sym.emoji}</div>
                             </button>
                           );
                         })}
                       </div>
 
-                      <div className="flex items-center justify-center gap-2 pt-0.5">
+                      <div className="flex items-center justify-center gap-2">
                         {codeDraft.some(Boolean) && (
                           <button
                             type="button"
                             onClick={() => setCodeDraft(Array(activeCodeMode.slots).fill(null))}
-                            className="px-3.5 py-1.5 rounded-full border border-amber-300/40 text-xs font-semibold text-amber-100 hover:bg-white/10 cursor-pointer"
+                            className="px-3 py-1 rounded-full border border-amber-300/40 text-xs font-semibold text-amber-100 hover:bg-white/10 cursor-pointer"
                           >
                             Xóa chọn
                           </button>
@@ -3939,7 +6202,7 @@ export default function LovePlant() {
                           type="button"
                           disabled={Array.from({ length: activeCodeMode.slots }, (_, i) => codeDraft[i]).some((s) => !s)}
                           onClick={handleSubmitCodeGuess}
-                          className="px-6 py-2 rounded-full bg-gradient-to-r from-amber-400 via-yellow-400 to-amber-500 text-red-950 text-xs font-extrabold shadow-lg disabled:opacity-40 cursor-pointer hover:scale-105 transition"
+                          className="px-6 py-1.5 rounded-full bg-gradient-to-r from-amber-400 via-yellow-400 to-amber-500 text-red-950 text-xs font-extrabold shadow-lg disabled:opacity-40 cursor-pointer hover:scale-105 transition"
                         >
                           🔓 Mở Khóa Rương!
                         </button>
@@ -3947,10 +6210,9 @@ export default function LovePlant() {
                     </div>
                   )}
 
-                  {/* Kết quả Thắng / Thua */}
                   {(codeGame.status === 'won' || codeGame.status === 'lost') && (
                     <div
-                      className={`p-3.5 rounded-2xl border text-center space-y-2.5 ${
+                      className={`shrink-0 p-3 rounded-2xl border text-center space-y-2 ${
                         codeGame.status === 'won'
                           ? 'bg-emerald-500/20 border-emerald-300/60'
                           : 'bg-rose-500/20 border-rose-300/60'
@@ -3991,61 +6253,135 @@ export default function LovePlant() {
                 </div>
               )}
             </div>
-
-            <div className="space-y-2">
-              <div className="p-3 rounded-2xl border border-rose-200 bg-rose-50/40 flex items-center justify-between gap-2">
-                <div>
-                  <h5 className="font-bold text-xs text-slate-800">🌿 Cân Bằng ≥75% • +15 Xu</h5>
-                  <p className="text-[11px] text-slate-500">💧{currentStats.water}% ☀️{currentStats.sun}% ✨{currentStats.nutrient}%</p>
-                </div>
-                <button
-                  type="button"
-                  disabled={!isGardenBalancedReady || todayCoop.balanced_garden?.claimed}
-                  onClick={() =>
-                    handleClaimAutoCoop('balanced_garden', 'Vườn Đào Cân Bằng', isGardenBalancedReady, 15, 20, { water: 1 })
-                  }
-                  className={`shrink-0 px-3.5 py-1.5 rounded-full text-xs font-bold transition flex items-center gap-1 ${
-                    todayCoop.balanced_garden?.claimed
-                      ? 'bg-emerald-100 text-emerald-700'
-                      : isGardenBalancedReady
-                      ? 'bg-gradient-to-r from-emerald-500 to-teal-500 text-white shadow cursor-pointer'
-                      : 'bg-slate-100 text-slate-400 cursor-not-allowed'
-                  }`}
-                >
-                  <Trophy className="w-3.5 h-3.5" />
-                  <span>{todayCoop.balanced_garden?.claimed ? 'Đã nhận' : isGardenBalancedReady ? 'Nhận' : 'Chưa đủ'}</span>
-                </button>
-              </div>
-
-              <div className="p-3 rounded-2xl border border-rose-200 bg-rose-50/40 flex items-center justify-between gap-2">
-                <div>
-                  <h5 className="font-bold text-xs text-slate-800">💕 Cùng Chăm Đào • +15 Xu</h5>
-                  <p className="text-[11px] text-slate-500">
-                    {myTotalActionsToday > 0 ? '✅ Bạn' : '⏳ Bạn'} • {partnerTotalActionsToday > 0 ? `✅ ${partnerName}` : `⏳ ${partnerName}`}
-                  </p>
-                </div>
-                <button
-                  type="button"
-                  disabled={!isCoopSynergy || todayCoop.coop_care?.claimed}
-                  onClick={() =>
-                    handleClaimAutoCoop('coop_care', 'Song Kiếm Hợp Bích', isCoopSynergy, 15, 18, { nutrient: 1 })
-                  }
-                  className={`shrink-0 px-3.5 py-1.5 rounded-full text-xs font-bold transition flex items-center gap-1 ${
-                    todayCoop.coop_care?.claimed
-                      ? 'bg-emerald-100 text-emerald-700'
-                      : isCoopSynergy
-                      ? 'bg-gradient-to-r from-red-600 to-rose-500 text-white shadow cursor-pointer'
-                      : 'bg-slate-100 text-slate-400 cursor-not-allowed'
-                  }`}
-                >
-                  <CheckCircle2 className="w-3.5 h-3.5" />
-                  <span>{todayCoop.coop_care?.claimed ? 'Đã nhận' : isCoopSynergy ? 'Nhận' : 'Chờ 2 người'}</span>
-                </button>
-              </div>
-            </div>
           </div>
         )}
-      </div>
+            </div>
+          </div>,
+          document.body
+        )}
+
+      {/* POPUP KHUNG CHÚC MỪNG PHÁ KỶ LỤC ĐẬP SÂU (HẤP DẪN & GANH ĐUA) */}
+      {whackRecordModal &&
+        typeof document !== 'undefined' &&
+        createPortal(
+          <div
+            onClick={() => setWhackRecordModal(null)}
+            className="fixed inset-0 z-[120] flex items-center justify-center bg-slate-950/75 backdrop-blur-sm p-4 animate-in fade-in"
+          >
+            <div
+              onClick={(e) => e.stopPropagation()}
+              className="w-full max-w-sm rounded-[2rem] border-2 border-amber-300 shadow-[0_25px_70px_-10px_rgba(250,204,21,0.45)] p-5 text-center text-amber-50 space-y-3.5 relative overflow-hidden animate-in zoom-in-95"
+              style={{
+                background: 'radial-gradient(circle at top, #7f1d1d 0%, #450a0a 58%, #1e050b 100%)',
+              }}
+            >
+              <button
+                type="button"
+                onClick={() => setWhackRecordModal(null)}
+                className="absolute top-3.5 right-3.5 w-8 h-8 rounded-full bg-white/10 hover:bg-white/20 text-amber-100 flex items-center justify-center cursor-pointer"
+                aria-label="Đóng khung kỷ lục"
+              >
+                <X className="w-4 h-4" />
+              </button>
+
+              {/* Cúp vàng lấp lánh */}
+              <div className="mx-auto w-16 h-16 rounded-full bg-gradient-to-b from-yellow-300 to-amber-500 border-4 border-amber-100 shadow-xl flex items-center justify-center text-3xl animate-bounce">
+                {whackRecordModal.beatPartnerRecord ? '👑' : '🏆'}
+              </div>
+
+              <div className="space-y-1">
+                <span className="inline-block px-3 py-0.5 rounded-full bg-amber-400/20 border border-amber-300/60 text-[10px] font-extrabold uppercase tracking-wider text-yellow-300">
+                  {whackRecordModal.isHard ? '🔥 Đấu Trường Khó' : '🌱 Vườn Thường'}
+                </span>
+                <h4 className="font-serif font-extrabold text-lg sm:text-xl text-yellow-200 leading-snug">
+                  {whackRecordModal.beatPartnerRecord
+                    ? `CHÚC MỪNG! PHÁ KỶ LỤC CỦA ${partnerName.toUpperCase()}!`
+                    : 'CHÚC MỪNG! KỶ LỤC CÁ NHÂN MỚI!'}
+                </h4>
+              </div>
+
+              {/* So sánh kỷ lục cũ -> mới */}
+              <div className="p-3 rounded-2xl bg-black/35 border border-amber-400/35 space-y-2">
+                <div className="flex items-center justify-center gap-3">
+                  <div className="text-center">
+                    <div className="text-[10px] text-amber-200/75">Kỷ lục cũ</div>
+                    <div className="text-base font-bold text-amber-100/80 line-through">
+                      {whackRecordModal.prevMyBest}đ
+                    </div>
+                  </div>
+                  <div className="text-xl text-yellow-300 font-bold">➔</div>
+                  <div className="text-center">
+                    <div className="text-[10px] text-emerald-300 font-bold">KỶ LỤC MỚI</div>
+                    <div className="text-2xl font-extrabold text-yellow-300 drop-shadow">
+                      {whackRecordModal.finalScore}đ
+                    </div>
+                  </div>
+                </div>
+
+                <div className="text-[11px] font-bold px-2.5 py-1 rounded-full bg-white/10 text-amber-100 inline-block">
+                  {whackRecordModal.beatPartnerRecord
+                    ? `👑 Dẫn trước ${partnerName} +${whackRecordModal.finalScore - whackRecordModal.partnerBest} điểm!`
+                    : `⚔️ Đối thủ ${partnerName}: ${whackRecordModal.partnerBest}đ (còn ${Math.max(1, whackRecordModal.partnerBest - whackRecordModal.finalScore + 1)}đ để vượt!)`}
+                </div>
+              </div>
+
+              {/* Thành tích & Thưởng nhận được */}
+              <div className="flex items-center justify-center gap-1.5 flex-wrap text-[11px] font-bold">
+                <span className="px-2.5 py-1 rounded-full bg-orange-500/30 border border-orange-300/50 text-orange-200">
+                  🔥 Combo x{whackRecordModal.maxCombo}
+                </span>
+                <span className="px-2.5 py-1 rounded-full bg-emerald-500/30 border border-emerald-300/50 text-emerald-200">
+                  🎯 {whackRecordModal.hits} trúng
+                </span>
+                {whackRecordModal.totalCoinsEarned > 0 && (
+                  <span className="px-2.5 py-1 rounded-full bg-yellow-400 text-red-950 font-extrabold shadow">
+                    🪙 +{whackRecordModal.totalCoinsEarned} Xu
+                    {whackRecordModal.rivalryBonusCoins > 0 ? ' (Phá kỷ lục!)' : ''}
+                  </span>
+                )}
+              </div>
+
+              {/* Các nút hành động: Khoe khiêu chiến / Chơi tiếp / Đóng */}
+              <div className="space-y-2 pt-1">
+                <button
+                  type="button"
+                  disabled={whackChallengeSent}
+                  onClick={handleSendWhackChallenge}
+                  className={`w-full py-2.5 px-4 rounded-full text-xs font-extrabold shadow-lg transition flex items-center justify-center gap-1.5 cursor-pointer ${
+                    whackChallengeSent
+                      ? 'bg-emerald-500 text-white cursor-default'
+                      : 'bg-gradient-to-r from-amber-400 via-yellow-300 to-amber-400 text-red-950 hover:scale-103 active:scale-95'
+                  }`}
+                >
+                  <Send className="w-3.5 h-3.5" />
+                  <span>
+                    {whackChallengeSent
+                      ? `✅ Đã gửi khiêu chiến tới ${partnerName}!`
+                      : `📣 Khoe & Khiêu Chiến ${partnerName}!`}
+                  </span>
+                </button>
+
+                <div className="grid grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    onClick={() => handleStartWhack(whackRecordModal.isHard ? 'hard' : 'normal')}
+                    className="py-2 rounded-full bg-rose-600 hover:bg-rose-500 text-white text-xs font-bold border border-rose-300/40 shadow cursor-pointer"
+                  >
+                    🔨 Đập Tiếp 🔄
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setWhackRecordModal(null)}
+                    className="py-2 rounded-full bg-white/15 hover:bg-white/25 text-amber-100 text-xs font-bold cursor-pointer"
+                  >
+                    Đóng
+                  </button>
+                </div>
+              </div>
+            </div>
+          </div>,
+          document.body
+        )}
     </div>
   );
 }

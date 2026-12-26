@@ -3,6 +3,8 @@
  * Chứa các bài hát THẬT, phát trực tiếp từ máy chủ web
  */
 
+import { TET_MELODY_TRACKS } from '../utils/tetMelodySynth';
+
 export const CURATED_MUSIC_LIBRARY = [
   {
     id: "real-song-1",
@@ -54,4 +56,5 @@ export const CURATED_MUSIC_LIBRARY = [
     duration: "3:58",
     trending: true,
   },
+  ...TET_MELODY_TRACKS,
 ];

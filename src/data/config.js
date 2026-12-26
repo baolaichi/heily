@@ -1,3 +1,5 @@
+import { TET_MELODY_TRACKS } from '../utils/tetMelodySynth';
+
 export const coupleConfig = {
   // Cờ báo hiệu chưa thiết lập (để người dùng tự nhập 100%)
   isConfigured: false,
@@ -75,6 +77,7 @@ export const coupleConfig = {
       url: "/music/ly-giai.mp3",
       cover: "https://images.unsplash.com/photo-1516589178581-6cd7833ae3b2?q=80&w=400&auto=format&fit=crop",
     },
+    ...TET_MELODY_TRACKS,
   ],
 
   // Trạm thử thách lãng mạn trung tính (không chứa tên người lạ)

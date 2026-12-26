@@ -119,7 +119,7 @@ export default function MemoryTimeline() {
   });
 
   return (
-    <div className="py-4 max-w-4xl mx-auto space-y-8">
+    <div className="h-full min-h-0 max-w-4xl w-full mx-auto flex flex-col overflow-hidden py-1 sm:py-3 gap-3 sm:gap-4">
       
       {/* Modal Thêm Kỷ Niệm Mới */}
       <AddMemoryModal
@@ -129,8 +129,8 @@ export default function MemoryTimeline() {
       />
 
       {/* Header */}
-      <div className="text-center space-y-2">
-        <h2 className="text-2xl md:text-4xl font-serif font-bold text-slate-800">
+      <div className="shrink-0 text-center space-y-1.5">
+        <h2 className="text-xl md:text-3xl font-serif font-bold text-slate-800">
           Kỷ Niệm Đôi Ta 📸🎬
         </h2>
         <p className="text-xs sm:text-sm text-slate-500">
@@ -138,7 +138,7 @@ export default function MemoryTimeline() {
         </p>
 
         {/* Nút Viết Kỷ Niệm Mới & Switcher */}
-        <div className="pt-2 flex flex-wrap items-center justify-center gap-3">
+        <div className="pt-1 flex flex-wrap items-center justify-center gap-2 sm:gap-3">
           <button
             onClick={() => setIsAddModalOpen(true)}
             className="inline-flex items-center space-x-2 px-6 py-2.5 rounded-full bg-gradient-to-r from-rose-500 via-pink-500 to-rose-600 text-white font-semibold text-xs md:text-sm shadow-lg shadow-rose-200 hover:scale-105 active:scale-95 transition"
@@ -209,6 +209,8 @@ export default function MemoryTimeline() {
         )}
       </div>
 
+      {/* Khu vực nội dung cuộn độc lập khi danh sách kỷ niệm dài */}
+      <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain pr-0.5 pb-20 sm:pb-6">
       {/* EMPTY STATE: Khi chưa có kỷ niệm nào */}
       {filteredMemories.length === 0 && (
         <div className="glass-card rounded-3xl p-8 sm:p-12 text-center max-w-lg mx-auto border border-rose-200 shadow-md space-y-4 my-6 animate-in fade-in">
@@ -438,6 +440,7 @@ export default function MemoryTimeline() {
           })}
         </div>
       )}
+      </div>
 
       {/* Lightbox / Video Player Modal */}
       {selectedItem && (
