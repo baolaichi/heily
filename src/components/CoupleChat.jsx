@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { 
   MessageCircle, Send, Heart, X, Image, Trash2, 
-  Smile, Sparkles, RefreshCw, ChevronDown, CheckCheck
+  Smile, Sparkles, RefreshCw, ChevronDown, CheckCheck, EyeOff, GripHorizontal
 } from 'lucide-react';
 import { useCouple } from '../context/CoupleContext';
 import { 
@@ -9,6 +9,7 @@ import {
   syncReactToMessage, subscribeToMessages, compressImageToBase64 
 } from '../utils/cloudSync';
 import { notifyNewMessage } from '../utils/notificationService';
+import { useFloatingWidget } from '../hooks/useFloatingWidget';
 
 const CHAT_ROLE_KEY = 'bimatdoita_chat_sender_role';
 const LAST_READ_KEY = 'bimatdoita_chat_last_read';
@@ -27,6 +28,23 @@ export default function CoupleChat() {
   const messagesEndRef = useRef(null);
   const fileInputRef = useRef(null);
   const chatBoxRef = useRef(null);
+
+  const {
+    containerRef: chatDragRef,
+    pos: chatPos,
+    isHidden: isChatHidden,
+    isDragging: isChatDragging,
+    setHidden: setChatHidden,
+    onPointerDownDrag: onChatPointerDown,
+    shouldSuppressClick: shouldSuppressChatClick,
+  } = useFloatingWidget(
+    'chat',
+    () => ({
+      x: typeof window !== 'undefined' ? (window.innerWidth < 640 ? window.innerWidth - 72 : 24) : 24,
+      y: typeof window !== 'undefined' ? window.innerHeight - (window.innerWidth < 640 ? 156 : 74) : 520,
+    }),
+    { width: 72, height: 56 }
+  );
 
   // Role: Đồng bộ trực tiếp với vai trò toàn cục từ Header
   const userRole = myRole || 'boy';
@@ -125,6 +143,10 @@ export default function CoupleChat() {
       setUnreadCount(unread.length);
     }
   };
+
+  useEffect(() => {
+    window.dispatchEvent(new CustomEvent('bimatdoita_chat_unread', { detail: unreadCount }));
+  }, [unreadCount]);
 
   useEffect(() => {
     if (isOpen) {
@@ -249,41 +271,69 @@ export default function CoupleChat() {
         </div>
       ))}
 
-      {/* NÚT BÓNG CHAT NỔI (Floating Chat Trigger) */}
-      <button
-        id="chat-trigger-btn"
-        onClick={() => {
-          setIsOpen(!isOpen);
-        }}
-        className="fixed bottom-24 right-4 sm:bottom-6 sm:left-6 sm:right-auto z-40 group flex items-center gap-2.5 px-4 py-3 bg-gradient-to-r from-rose-500 via-pink-500 to-rose-600 text-white rounded-full shadow-lg shadow-rose-400/40 hover:shadow-xl hover:shadow-rose-400/60 active:scale-95 transition-all duration-300 border border-white/40 backdrop-blur-md"
-        aria-label="Mở khung chat đôi ta"
-      >
-        <div className="relative">
-          <MessageCircle className="w-5 h-5 text-white animate-pulse" />
-          {unreadCount > 0 && (
-            <span className="absolute -top-2 -right-2.5 min-w-[20px] h-5 px-1 bg-amber-400 text-rose-950 font-bold text-xs rounded-full flex items-center justify-center shadow-md animate-bounce">
-              {unreadCount > 9 ? '9+' : unreadCount}
+      {/* NÚT BÓNG CHAT NỔI (Kéo thả di chuyển tự do + Nút ẩn gọn) */}
+      {!isChatHidden && (
+        <div
+          ref={chatDragRef}
+          onPointerDown={onChatPointerDown}
+          style={{ left: `${chatPos.x}px`, top: `${chatPos.y}px` }}
+          className={`fixed z-40 touch-none select-none ${
+            isChatDragging ? 'scale-105 cursor-grabbing opacity-90' : 'cursor-grab transition-shadow'
+          }`}
+        >
+          <button
+            type="button"
+            data-no-drag="true"
+            onClick={(e) => {
+              e.stopPropagation();
+              setIsOpen(false);
+              setChatHidden(true);
+            }}
+            title="Ẩn nút Chat (bật lại trên thanh menu)"
+            className="absolute -top-1.5 -left-1.5 z-10 w-5 h-5 rounded-full bg-slate-800/85 hover:bg-rose-600 text-white border border-white/80 flex items-center justify-center shadow cursor-pointer"
+          >
+            <EyeOff className="w-2.5 h-2.5" />
+          </button>
+
+          <button
+            id="chat-trigger-btn"
+            type="button"
+            onClick={() => {
+              if (shouldSuppressChatClick()) return;
+              setIsOpen(!isOpen);
+            }}
+            className="group flex items-center gap-2 px-3.5 py-2.5 bg-gradient-to-r from-rose-500 via-pink-500 to-rose-600 text-white rounded-full shadow-lg shadow-rose-400/40 hover:shadow-xl hover:shadow-rose-400/60 active:scale-95 transition-all duration-200 border border-white/40 backdrop-blur-md"
+            aria-label="Mở khung chat đôi ta (kéo để di chuyển)"
+          >
+            <GripHorizontal className="w-3.5 h-3.5 text-white/75 hidden sm:block shrink-0" />
+            <div className="relative">
+              <MessageCircle className="w-5 h-5 text-white animate-pulse" />
+              {unreadCount > 0 && (
+                <span className="absolute -top-2 -right-2.5 min-w-[20px] h-5 px-1 bg-amber-400 text-rose-950 font-bold text-xs rounded-full flex items-center justify-center shadow-md animate-bounce">
+                  {unreadCount > 9 ? '9+' : unreadCount}
+                </span>
+              )}
+            </div>
+            <span className="hidden sm:inline font-medium text-sm tracking-wide text-rose-50">
+              Chat Đôi Ta 💕
             </span>
-          )}
+          </button>
         </div>
-        <span className="hidden sm:inline font-medium text-sm tracking-wide text-rose-50">
-          Chat Đôi Ta 💕
-        </span>
-      </button>
+      )}
 
       {/* KHUNG CHAT (Bottom Sheet on Mobile / Compact Popup on Desktop) */}
       {isOpen && (
         <>
           {/* Backdrop tối nhẹ trên mobile - chạm ra ngoài là đóng ngay */}
           <div
-            className="fixed inset-0 z-50 bg-slate-950/40 backdrop-blur-xs sm:hidden"
+            className="fixed inset-0 z-[104] bg-slate-950/40 backdrop-blur-xs sm:hidden"
             onClick={() => setIsOpen(false)}
           />
 
           {/* Cửa sổ chat nhỏ gọn vừa vặn mọi màn hình laptop/desktop */}
           <div
             ref={chatBoxRef}
-            className="fixed z-50 bottom-0 sm:bottom-20 left-0 sm:left-6 w-full sm:w-[360px] h-[82vh] sm:h-[480px] max-h-[calc(100vh-95px)] bg-gradient-to-b from-rose-50/98 via-white/98 to-pink-50/98 rounded-t-3xl sm:rounded-2xl shadow-2xl border border-rose-200/90 flex flex-col overflow-hidden pb-safe animate-in fade-in slide-in-from-bottom-3 duration-200"
+            className="fixed z-[105] bottom-0 sm:bottom-20 left-0 sm:left-6 w-full sm:w-[360px] h-[82vh] sm:h-[480px] max-h-[calc(100vh-95px)] bg-gradient-to-b from-rose-50/98 via-white/98 to-pink-50/98 rounded-t-3xl sm:rounded-2xl shadow-2xl border border-rose-200/90 flex flex-col overflow-hidden pb-safe animate-in fade-in slide-in-from-bottom-3 duration-200"
           >
             {/* Header */}
             <div className="p-3 bg-gradient-to-r from-rose-500 via-pink-500 to-rose-600 text-white flex items-center justify-between shadow-md select-none shrink-0">
@@ -318,6 +368,16 @@ export default function CoupleChat() {
                   className="w-7 h-7 rounded-full bg-white/20 hover:bg-white/30 active:scale-90 flex items-center justify-center transition text-white"
                 >
                   <Heart className="w-3.5 h-3.5 fill-white" />
+                </button>
+                <button
+                  onClick={() => {
+                    setIsOpen(false);
+                    setChatHidden(true);
+                  }}
+                  title="Ẩn nút Chat khỏi màn hình"
+                  className="w-7 h-7 rounded-full bg-white/20 hover:bg-white/35 active:scale-90 flex items-center justify-center transition text-white"
+                >
+                  <EyeOff className="w-3.5 h-3.5" />
                 </button>
                 <button
                   onClick={() => setIsOpen(false)}

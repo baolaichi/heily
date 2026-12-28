@@ -1,11 +1,12 @@
 import React, { useState, useRef, useEffect } from 'react';
 import { 
   Play, Pause, SkipForward, SkipBack, Music, 
-  Volume2, VolumeX, Disc, Sparkles, Upload, ListMusic, Plus, Trash2, Library 
+  Volume2, VolumeX, Disc, Upload, ListMusic, Plus, Trash2, EyeOff, GripHorizontal 
 } from 'lucide-react';
 import { useCouple } from '../context/CoupleContext';
 import MusicPickerModal from './MusicPickerModal';
 import { playTetSynthTrack, stopTetSynthTrack, setTetSynthMuted } from '../utils/tetMelodySynth';
+import { useFloatingWidget } from '../hooks/useFloatingWidget';
 
 export default function MusicPlayer({ autoTriggerPlay = false }) {
   const { 
@@ -24,6 +25,23 @@ export default function MusicPlayer({ autoTriggerPlay = false }) {
 
   const audioRef = useRef(null);
   const musicFileInputRef = useRef(null);
+
+  const {
+    containerRef: musicDragRef,
+    pos: musicPos,
+    isHidden: isMusicHidden,
+    isDragging: isMusicDragging,
+    setHidden: setMusicHidden,
+    onPointerDownDrag: onMusicPointerDown,
+    shouldSuppressClick: shouldSuppressMusicClick,
+  } = useFloatingWidget(
+    'music',
+    () => ({
+      x: typeof window !== 'undefined' ? window.innerWidth - (window.innerWidth < 640 ? 112 : 230) : 250,
+      y: typeof window !== 'undefined' ? window.innerHeight - 68 : 560,
+    }),
+    { width: 102, height: 54 }
+  );
 
   const currentTrack = activePlaylist[currentTrackIndex] || activePlaylist[0] || {
     title: "Giai Điệu Tình Yêu",
@@ -170,11 +188,7 @@ export default function MusicPlayer({ autoTriggerPlay = false }) {
   };
 
   return (
-    <div 
-      className="fixed right-3 sm:bottom-5 sm:right-5 z-40 transition-all duration-300"
-      style={{ bottom: 'max(0.75rem, calc(0.5rem + env(safe-area-inset-bottom, 0px)))' }}
-    >
-      
+    <>
       {/* Hidden file input for quick mp3 upload */}
       <input
         type="file"
@@ -184,10 +198,12 @@ export default function MusicPlayer({ autoTriggerPlay = false }) {
         onChange={handleMusicUpload}
       />
 
-      {/* Expanded Player Box */}
-      {isExpanded ? (
-        <div className="glass-card rounded-3xl p-4 w-[calc(100vw-24px)] max-w-[320px] sm:w-80 shadow-2xl border border-rose-200/90 animate-in fade-in slide-in-from-bottom-4">
-          
+      {/* Expanded Player Box (hiển thị cố định gọn khi mở) */}
+      {!isMusicHidden && isExpanded && (
+        <div
+          className="fixed right-3 sm:bottom-5 sm:right-5 z-[105] glass-card rounded-3xl p-4 w-[calc(100vw-24px)] max-w-[320px] sm:w-80 shadow-2xl border border-rose-200/90 animate-in fade-in slide-in-from-bottom-4"
+          style={{ bottom: 'max(0.75rem, calc(0.5rem + env(safe-area-inset-bottom, 0px)))' }}
+        >
           {/* Header */}
           <div className="flex items-center justify-between mb-3 border-b border-rose-100 pb-2">
             <div className="flex items-center space-x-2 text-rose-600">
@@ -197,7 +213,7 @@ export default function MusicPlayer({ autoTriggerPlay = false }) {
               </span>
             </div>
             
-            <div className="flex items-center space-x-1.5">
+            <div className="flex items-center space-x-1">
               <button
                 onClick={() => setShowPlaylistView(!showPlaylistView)}
                 className={`p-1.5 rounded-lg text-xs transition ${
@@ -206,6 +222,17 @@ export default function MusicPlayer({ autoTriggerPlay = false }) {
                 title="Danh sách bài hát"
               >
                 <ListMusic className="w-4 h-4" />
+              </button>
+
+              <button
+                onClick={() => {
+                  setIsExpanded(false);
+                  setMusicHidden(true);
+                }}
+                className="p-1.5 rounded-lg text-slate-500 hover:text-rose-600 hover:bg-rose-50 transition"
+                title="Ẩn nút Nhạc (nhạc vẫn phát, bật lại trên thanh menu)"
+              >
+                <EyeOff className="w-4 h-4" />
               </button>
 
               <button
@@ -366,29 +393,59 @@ export default function MusicPlayer({ autoTriggerPlay = false }) {
             </div>
           )}
         </div>
-      ) : (
-        /* Floating mini badge */
-        <button
-          onClick={() => setIsExpanded(true)}
-          className="group relative flex items-center space-x-3 glass-card rounded-full p-2 pr-4 shadow-xl border border-rose-200/80 hover:border-rose-400 transition-all duration-300 hover:scale-105"
+      )}
+
+      {/* Draggable Floating Mini Pill */}
+      {!isMusicHidden && !isExpanded && (
+        <div
+          ref={musicDragRef}
+          onPointerDown={onMusicPointerDown}
+          style={{ left: `${musicPos.x}px`, top: `${musicPos.y}px` }}
+          className={`fixed z-40 touch-none select-none ${
+            isMusicDragging ? 'scale-105 cursor-grabbing opacity-90' : 'cursor-grab transition-shadow'
+          }`}
         >
-          <div className="relative">
-            <div className={`w-10 h-10 rounded-full bg-gradient-to-br from-rose-400 to-pink-600 flex items-center justify-center text-white shadow-md ${isPlaying ? 'animate-spin-slow' : ''}`}>
-              <Disc className="w-6 h-6" />
+          <button
+            type="button"
+            data-no-drag="true"
+            onClick={(e) => {
+              e.stopPropagation();
+              setMusicHidden(true);
+            }}
+            title="Ẩn nút Nhạc (nhạc vẫn phát, bật lại trên thanh menu)"
+            className="absolute -top-1.5 -right-1.5 z-10 w-5 h-5 rounded-full bg-slate-800/85 hover:bg-rose-600 text-white border border-white/80 flex items-center justify-center shadow cursor-pointer"
+          >
+            <EyeOff className="w-2.5 h-2.5" />
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              if (shouldSuppressMusicClick()) return;
+              setIsExpanded(true);
+            }}
+            className="group relative flex items-center space-x-2 glass-card rounded-full p-2 pr-3.5 shadow-xl border border-rose-200/80 hover:border-rose-400 transition-all duration-200 hover:scale-105"
+            aria-label="Mở trình phát nhạc (kéo để di chuyển)"
+          >
+            <GripHorizontal className="w-3.5 h-3.5 text-rose-400 hidden sm:block shrink-0" />
+            <div className="relative">
+              <div className={`w-9 h-9 rounded-full bg-gradient-to-br from-rose-400 to-pink-600 flex items-center justify-center text-white shadow-md ${isPlaying ? 'animate-spin-slow' : ''}`}>
+                <Disc className="w-5 h-5" />
+              </div>
+              {isPlaying && (
+                <span className="absolute -top-1 -right-1 flex h-3 w-3">
+                  <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-rose-400 opacity-75"></span>
+                  <span className="relative inline-flex rounded-full h-3 w-3 bg-rose-500"></span>
+                </span>
+              )}
             </div>
-            {isPlaying && (
-              <span className="absolute -top-1 -right-1 flex h-3 w-3">
-                <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-rose-400 opacity-75"></span>
-                <span className="relative inline-flex rounded-full h-3 w-3 bg-rose-500"></span>
-              </span>
-            )}
-          </div>
-          <div className="text-left hidden sm:block">
-            <p className="text-xs font-semibold text-slate-800 line-clamp-1">{currentTrack.title}</p>
-            <p className="text-[10px] text-rose-500">{isPlaying ? "Đang phát..." : "Mở bài hát 🎵"}</p>
-          </div>
-          <Music className="w-4 h-4 text-rose-500 ml-1 group-hover:scale-110 transition" />
-        </button>
+            <div className="text-left hidden sm:block max-w-[105px]">
+              <p className="text-xs font-semibold text-slate-800 line-clamp-1">{currentTrack.title}</p>
+              <p className="text-[10px] text-rose-500">{isPlaying ? 'Đang phát...' : 'Mở nhạc 🎵'}</p>
+            </div>
+            <Music className="w-4 h-4 text-rose-500 group-hover:scale-110 transition" />
+          </button>
+        </div>
       )}
 
       {/* Modal Chọn Nhạc FB */}
@@ -398,6 +455,6 @@ export default function MusicPlayer({ autoTriggerPlay = false }) {
         onSelectSong={handleSelectFromFBLibrary}
         currentSongId={currentTrack?.id}
       />
-    </div>
+    </>
   );
 }

@@ -601,7 +601,9 @@ export default function HayDayGameShell() {
       ...prev,
       gold: prev.gold + q.rewardGold,
       exp: prev.exp + 50,
-      items: { ...(prev.items || {}), [q.rewardItem.id]: (prev.items?.[q.rewardItem.id] || 0) + q.rewardItem.qty },
+      items: q.rewardItem
+        ? { ...(prev.items || {}), [q.rewardItem.id]: (prev.items?.[q.rewardItem.id] || 0) + q.rewardItem.qty }
+        : prev.items,
       claimedQuests: { ...(prev.claimedQuests || {}), [q.id]: claimed + 1 },
     }));
     confetti({ particleCount: 50, spread: 70 });

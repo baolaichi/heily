@@ -1,0 +1,50 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256">
+  <defs>
+    <linearGradient id="riceStalk" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#fde047"/>
+      <stop offset="100%" stop-color="#ca8a04"/>
+    </linearGradient>
+    <linearGradient id="riceLeaf" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#84cc16"/>
+      <stop offset="100%" stop-color="#15803d"/>
+    </linearGradient>
+  </defs>
+  <!-- Bụi lá lúa xanh rì -->
+  <path d="M118 214 Q95 165 62 130 Q92 152 122 204 Z" fill="url(#riceLeaf)" stroke="#451a03" stroke-width="4" stroke-linejoin="round"/>
+  <path d="M136 214 Q165 165 196 128 Q162 152 132 204 Z" fill="url(#riceLeaf)" stroke="#451a03" stroke-width="4" stroke-linejoin="round"/>
+  <path d="M126 216 Q116 140 128 84 Q138 140 132 214 Z" fill="url(#riceLeaf)" stroke="#451a03" stroke-width="4" stroke-linejoin="round"/>
+
+  <!-- Thân & bông lúa trĩu hạt trái -->
+  <path d="M118 212 Q104 128 70 76" fill="none" stroke="#a16207" stroke-width="5.5" stroke-linecap="round"/>
+  <g fill="url(#riceStalk)" stroke="#451a03" stroke-width="3">
+    <ellipse cx="64" cy="70" rx="10" ry="6" transform="rotate(-35 64 70)"/>
+    <ellipse cx="78" cy="82" rx="10" ry="6" transform="rotate(-20 78 82)"/>
+    <ellipse cx="56" cy="86" rx="10" ry="6" transform="rotate(-48 56 86)"/>
+    <ellipse cx="86" cy="96" rx="10" ry="6" transform="rotate(-15 86 96)"/>
+    <ellipse cx="70" cy="100" rx="10" ry="6" transform="rotate(-35 70 100)"/>
+  </g>
+
+  <!-- Thân & bông lúa trĩu hạt giữa -->
+  <path d="M128 214 Q126 112 142 52" fill="none" stroke="#a16207" stroke-width="6" stroke-linecap="round"/>
+  <g fill="url(#riceStalk)" stroke="#451a03" stroke-width="3">
+    <ellipse cx="144" cy="48" rx="11" ry="6.5" transform="rotate(28 144 48)"/>
+    <ellipse cx="132" cy="62" rx="11" ry="6.5" transform="rotate(15 132 62)"/>
+    <ellipse cx="154" cy="64" rx="11" ry="6.5" transform="rotate(38 154 64)"/>
+    <ellipse cx="128" cy="80" rx="11" ry="6.5" transform="rotate(12 128 80)"/>
+    <ellipse cx="148" cy="82" rx="11" ry="6.5" transform="rotate(32 148 82)"/>
+  </g>
+
+  <!-- Thân & bông lúa trĩu hạt phải -->
+  <path d="M136 212 Q156 135 190 88" fill="none" stroke="#a16207" stroke-width="5.5" stroke-linecap="round"/>
+  <g fill="url(#riceStalk)" stroke="#451a03" stroke-width="3">
+    <ellipse cx="195" cy="86" rx="10" ry="6" transform="rotate(42 195 86)"/>
+    <ellipse cx="180" cy="96" rx="10" ry="6" transform="rotate(26 180 96)"/>
+    <ellipse cx="202" cy="102" rx="10" ry="6" transform="rotate(52 202 102)"/>
+    <ellipse cx="172" cy="110" rx="10" ry="6" transform="rotate(20 172 110)"/>
+    <ellipse cx="190" cy="116" rx="10" ry="6" transform="rotate(44 190 116)"/>
+  </g>
+
+  <!-- Dây rơm buộc gốc nhỏ -->
+  <path d="M111 194 Q128 202 145 194" fill="none" stroke="#f59e0b" stroke-width="6" stroke-linecap="round"/>
+  <path d="M111 194 Q128 202 145 194" fill="none" stroke="#451a03" stroke-width="2" stroke-linecap="round"/>
+</svg>

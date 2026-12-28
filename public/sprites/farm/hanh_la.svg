@@ -1,0 +1,36 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256">
+  <defs>
+    <linearGradient id="stalkG" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#4ade80"/>
+      <stop offset="72%" stop-color="#22c55e"/>
+      <stop offset="100%" stop-color="#fefce8"/>
+    </linearGradient>
+    <linearGradient id="bulbW" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#dcfce7"/>
+      <stop offset="45%" stop-color="#ffffff"/>
+      <stop offset="100%" stop-color="#fef3c7"/>
+    </linearGradient>
+  </defs>
+  <!-- Rễ hành mảnh -->
+  <path d="M98 214 L92 226 M104 214 L104 228 M128 216 L128 230 M152 214 L158 226 M146 214 L144 228" stroke="#a16207" stroke-width="2.5" stroke-linecap="round"/>
+
+  <!-- Nhánh hành trái -->
+  <path d="M98 186 Q76 116 62 66 Q80 62 96 112 Q108 150 112 186 Z" fill="url(#stalkG)" stroke="#451a03" stroke-width="3.6" stroke-linejoin="round"/>
+  <path d="M110 186 Q104 114 96 50 Q114 50 120 114 L122 186 Z" fill="url(#stalkG)" stroke="#451a03" stroke-width="3.6" stroke-linejoin="round"/>
+
+  <!-- Nhánh hành giữa cao -->
+  <path d="M122 188 Q124 102 128 38 Q144 40 140 104 L138 188 Z" fill="url(#stalkG)" stroke="#451a03" stroke-width="3.8" stroke-linejoin="round"/>
+
+  <!-- Nhánh hành phải -->
+  <path d="M138 186 Q152 114 166 56 Q182 60 166 118 Q154 152 150 186 Z" fill="url(#stalkG)" stroke="#451a03" stroke-width="3.6" stroke-linejoin="round"/>
+  <path d="M148 188 Q174 134 194 92 Q204 98 182 146 L160 190 Z" fill="url(#stalkG)" stroke="#451a03" stroke-width="3.6" stroke-linejoin="round"/>
+
+  <!-- 3 củ hành trắng mập ở gốc -->
+  <ellipse cx="102" cy="196" rx="14" ry="20" fill="url(#bulbW)" stroke="#451a03" stroke-width="3.5"/>
+  <ellipse cx="154" cy="196" rx="14" ry="20" fill="url(#bulbW)" stroke="#451a03" stroke-width="3.5"/>
+  <ellipse cx="128" cy="198" rx="16" ry="22" fill="url(#bulbW)" stroke="#451a03" stroke-width="3.8"/>
+
+  <!-- Lạt đỏ buộc bó hành xanh -->
+  <path d="M104 166 Q128 175 152 166" fill="none" stroke="#ef4444" stroke-width="6" stroke-linecap="round"/>
+  <path d="M104 166 Q128 175 152 166" fill="none" stroke="#451a03" stroke-width="1.8" stroke-linecap="round"/>
+</svg>

@@ -65,7 +65,7 @@ function MainApp() {
       <Navbar activeTab={activeTab} setActiveTab={setActiveTab} />
 
       <main
-        className={`flex-1 min-h-0 max-w-5xl w-full mx-auto overflow-hidden flex flex-col relative z-20 ${
+        className={`flex-1 min-h-0 max-w-5xl w-full mx-auto overflow-hidden flex flex-col relative ${
           activeTab === 'wishes'
             ? 'px-2.5 sm:px-4 pt-1 sm:pt-3 pb-0'
             : 'px-2 sm:px-4 pt-0.5 sm:pt-2 pb-1.5 sm:pb-3'

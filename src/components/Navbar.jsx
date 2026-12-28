@@ -2,15 +2,19 @@ import React, { useState, useEffect } from 'react';
 import { 
   Heart, CalendarHeart, Mail, Settings,
   Bell, BellRing, ListTodo, Sprout, HeartPulse, ShieldCheck, 
-  KeyRound, Eye, EyeOff, X, Sparkles, Camera, Trees 
+  KeyRound, Eye, EyeOff, Sparkles, Camera, Trees, MessageCircle, Music 
 } from 'lucide-react';
 import confetti from 'canvas-confetti';
 import { useCouple } from '../context/CoupleContext';
 import { getNotificationPermission, requestNotificationPermission, sendLocalNotification, playNotificationChime } from '../utils/notificationService';
+import { getFloatingHiddenState, setFloatingHiddenState } from '../hooks/useFloatingWidget';
 
 export default function Navbar({ activeTab, setActiveTab }) {
   const { coupleData, setIsSettingsOpen, myRole, setMyRole, switchRoleWithPin } = useCouple();
   const [notifyPermission, setNotifyPermission] = useState(() => getNotificationPermission());
+  const [chatHidden, setChatHidden] = useState(() => getFloatingHiddenState('chat'));
+  const [musicHidden, setMusicHidden] = useState(() => getFloatingHiddenState('music'));
+  const [unreadChatCount, setUnreadChatCount] = useState(0);
 
   // Modal xác thực mã PIN khi muốn đổi vai trò sang người kia
   const [pinModalTarget, setPinModalTarget] = useState(null); // 'boy' | 'girl' | null
@@ -21,7 +25,35 @@ export default function Navbar({ activeTab, setActiveTab }) {
 
   useEffect(() => {
     setNotifyPermission(getNotificationPermission());
+    const onWidgetSync = (e) => {
+      if (e.detail?.reset) {
+        setChatHidden(false);
+        setMusicHidden(false);
+        return;
+      }
+      if (e.detail?.id === 'chat') setChatHidden(Boolean(e.detail.hidden));
+      if (e.detail?.id === 'music') setMusicHidden(Boolean(e.detail.hidden));
+    };
+    const onUnread = (e) => setUnreadChatCount(Number(e.detail || 0));
+    window.addEventListener('bimatdoita_floating_widget_sync', onWidgetSync);
+    window.addEventListener('bimatdoita_chat_unread', onUnread);
+    return () => {
+      window.removeEventListener('bimatdoita_floating_widget_sync', onWidgetSync);
+      window.removeEventListener('bimatdoita_chat_unread', onUnread);
+    };
   }, []);
+
+  const toggleChatWidget = () => {
+    const next = !chatHidden;
+    setChatHidden(next);
+    setFloatingHiddenState('chat', next);
+  };
+
+  const toggleMusicWidget = () => {
+    const next = !musicHidden;
+    setMusicHidden(next);
+    setFloatingHiddenState('music', next);
+  };
 
   const handleToggleNotification = async () => {
     if (notifyPermission === 'granted') {
@@ -119,7 +151,7 @@ export default function Navbar({ activeTab, setActiveTab }) {
             </div>
 
             <div className="flex items-center shrink-0">
-              <span className="font-serif font-bold text-xs sm:text-base text-slate-800 tracking-wide group-hover:text-rose-600 transition whitespace-nowrap">
+              <span className="font-serif font-bold text-[11px] sm:text-base text-slate-800 tracking-wide group-hover:text-rose-600 transition whitespace-nowrap">
                 Bí Mật Đôi Ta
               </span>
             </div>
@@ -130,7 +162,7 @@ export default function Navbar({ activeTab, setActiveTab }) {
             <button
               type="button"
               onClick={() => handleRoleClick('boy')}
-              className={`flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] sm:text-xs font-bold transition-all active:scale-95 whitespace-nowrap ${
+              className={`flex items-center gap-0.5 px-2 py-0.5 sm:px-2.5 sm:py-1 rounded-full text-[10.5px] sm:text-xs font-bold transition-all active:scale-95 whitespace-nowrap ${
                 myRole === 'boy'
                   ? 'bg-gradient-to-r from-rose-500 to-rose-600 text-white shadow-xs scale-102 cursor-default'
                   : 'text-slate-600 hover:text-rose-600 cursor-pointer'
@@ -138,13 +170,13 @@ export default function Navbar({ activeTab, setActiveTab }) {
               title={myRole === 'boy' ? `Bạn đang đăng nhập: ${boyDisplayName} (Đã khóa quyền 🔒)` : `Chuyển sang ${boyDisplayName} (Cần mã PIN)`}
             >
               <span>👑</span>
-              <span className="max-w-[50px] sm:max-w-[70px] truncate">{boyDisplayName}</span>
+              <span className="max-w-[42px] sm:max-w-[70px] truncate">{boyDisplayName}</span>
               {myRole === 'boy' && <ShieldCheck className="w-3 h-3 text-white shrink-0" />}
             </button>
             <button
               type="button"
               onClick={() => handleRoleClick('girl')}
-              className={`flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] sm:text-xs font-bold transition-all active:scale-95 whitespace-nowrap ${
+              className={`flex items-center gap-0.5 px-2 py-0.5 sm:px-2.5 sm:py-1 rounded-full text-[10.5px] sm:text-xs font-bold transition-all active:scale-95 whitespace-nowrap ${
                 myRole === 'girl'
                   ? 'bg-gradient-to-r from-pink-500 to-rose-400 text-white shadow-xs scale-102 cursor-default'
                   : 'text-slate-600 hover:text-pink-600 cursor-pointer'
@@ -152,13 +184,36 @@ export default function Navbar({ activeTab, setActiveTab }) {
               title={myRole === 'girl' ? `Bạn đang đăng nhập: ${girlDisplayName} (Đã khóa quyền 🔒)` : `Chuyển sang ${girlDisplayName} (Cần mã PIN)`}
             >
               <span>🎀</span>
-              <span className="max-w-[50px] sm:max-w-[70px] truncate">{girlDisplayName}</span>
+              <span className="max-w-[42px] sm:max-w-[70px] truncate">{girlDisplayName}</span>
               {myRole === 'girl' && <ShieldCheck className="w-3 h-3 text-white shrink-0" />}
             </button>
           </div>
 
-          {/* Mobile/Tablet Right Action Buttons (Notification & Settings) */}
-          <div className="flex items-center space-x-1 lg:hidden shrink-0">
+          {/* Mobile/Tablet Right Action Buttons (Chat toggle, Music toggle, Notification & Settings) */}
+          <div className="flex items-center space-x-0.5 lg:hidden shrink-0">
+            <button
+              type="button"
+              onClick={toggleChatWidget}
+              className={`p-1.5 rounded-full active:scale-95 transition relative ${
+                chatHidden ? 'text-slate-400 bg-slate-100/70' : 'text-rose-600 bg-rose-50 hover:bg-rose-100'
+              }`}
+              title={chatHidden ? 'Hiện nút Nhắn tin' : 'Ẩn nút Nhắn tin'}
+            >
+              <MessageCircle className="w-3.5 h-3.5" />
+              {chatHidden && unreadChatCount > 0 && (
+                <span className="absolute -top-0.5 -right-0.5 w-2 h-2 rounded-full bg-amber-400 ring-1 ring-white" />
+              )}
+            </button>
+            <button
+              type="button"
+              onClick={toggleMusicWidget}
+              className={`p-1.5 rounded-full active:scale-95 transition ${
+                musicHidden ? 'text-slate-400 bg-slate-100/70' : 'text-rose-600 bg-rose-50 hover:bg-rose-100'
+              }`}
+              title={musicHidden ? 'Hiện nút Nhạc' : 'Ẩn nút Nhạc'}
+            >
+              <Music className="w-3.5 h-3.5" />
+            </button>
             <button
               onClick={handleToggleNotification}
               className="p-1.5 rounded-full text-rose-500 hover:bg-rose-100/70 active:scale-95 transition relative"
@@ -166,11 +221,11 @@ export default function Navbar({ activeTab, setActiveTab }) {
             >
               {notifyPermission === 'granted' ? (
                 <>
-                  <Bell className="w-4 h-4 text-rose-600" />
-                  <span className="absolute top-1 right-1 w-2 h-2 rounded-full bg-emerald-500 ring-1 ring-white" />
+                  <Bell className="w-3.5 h-3.5 text-rose-600" />
+                  <span className="absolute top-1 right-1 w-1.5 h-1.5 rounded-full bg-emerald-500 ring-1 ring-white" />
                 </>
               ) : (
-                <BellRing className="w-4 h-4 text-amber-500 animate-bounce" />
+                <BellRing className="w-3.5 h-3.5 text-amber-500 animate-bounce" />
               )}
             </button>
             <button
@@ -178,7 +233,7 @@ export default function Navbar({ activeTab, setActiveTab }) {
               className="p-1.5 rounded-full text-rose-500 hover:bg-rose-100/70 active:scale-95 transition"
               title="Cài đặt thông tin"
             >
-              <Settings className="w-4 h-4" />
+              <Settings className="w-3.5 h-3.5" />
             </button>
           </div>
         </div>
@@ -206,8 +261,37 @@ export default function Navbar({ activeTab, setActiveTab }) {
             })}
           </nav>
 
-          {/* Desktop Right Action Buttons (Sleek Circular Icons with tooltips) */}
+          {/* Desktop Right Action Buttons (Chat toggle, Music toggle, Notification & Settings) */}
           <div className="hidden lg:flex items-center space-x-1.5 pl-2 border-l border-rose-200/80 ml-1 shrink-0">
+            <button
+              type="button"
+              onClick={toggleChatWidget}
+              className={`p-2 rounded-full transition relative flex items-center justify-center shrink-0 border ${
+                chatHidden
+                  ? 'text-slate-400 bg-slate-100 border-slate-200 hover:text-rose-600'
+                  : 'text-rose-600 bg-rose-50 hover:bg-rose-100 border-rose-200/80'
+              }`}
+              title={chatHidden ? 'Hiện nút Nhắn tin' : 'Ẩn nút Nhắn tin'}
+            >
+              <MessageCircle className="w-4 h-4" />
+              {chatHidden && unreadChatCount > 0 && (
+                <span className="absolute top-1 right-1 w-2 h-2 rounded-full bg-amber-400 ring-2 ring-white" />
+              )}
+            </button>
+
+            <button
+              type="button"
+              onClick={toggleMusicWidget}
+              className={`p-2 rounded-full transition relative flex items-center justify-center shrink-0 border ${
+                musicHidden
+                  ? 'text-slate-400 bg-slate-100 border-slate-200 hover:text-rose-600'
+                  : 'text-rose-600 bg-rose-50 hover:bg-rose-100 border-rose-200/80'
+              }`}
+              title={musicHidden ? 'Hiện nút Nhạc' : 'Ẩn nút Nhạc'}
+            >
+              <Music className="w-4 h-4" />
+            </button>
+
             <button
               onClick={handleToggleNotification}
               className={`p-2 rounded-full transition relative flex items-center justify-center shrink-0 ${

@@ -1,0 +1,39 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128">
+  <ellipse cx="64" cy="112" rx="34" ry="12" fill="rgba(15,40,10,0.18)"/>
+  <!-- Tail -->
+  <path d="M96 66 Q106 58 103 52 Q98 56 92 62 Z" fill="#F5EDE0" stroke="#7A5B44" stroke-width="2.5"/>
+  <!-- Legs -->
+  <rect x="44" y="82" width="10" height="24" rx="4" fill="#EFE4D2" stroke="#7A5B44" stroke-width="2.5"/>
+  <rect x="74" y="82" width="10" height="24" rx="4" fill="#EFE4D2" stroke="#7A5B44" stroke-width="2.5"/>
+  <rect x="44" y="100" width="10" height="7" rx="2" fill="#5D4037"/>
+  <rect x="74" y="100" width="10" height="7" rx="2" fill="#5D4037"/>
+  <rect x="55" y="84" width="9" height="24" rx="4" fill="#FAF4EA" stroke="#7A5B44" stroke-width="2.5"/>
+  <rect x="83" y="84" width="9" height="24" rx="4" fill="#FAF4EA" stroke="#7A5B44" stroke-width="2.5"/>
+  <rect x="55" y="102" width="9" height="7" rx="2" fill="#4E342E"/>
+  <rect x="83" y="102" width="9" height="7" rx="2" fill="#4E342E"/>
+  <!-- Body -->
+  <ellipse cx="68" cy="70" rx="28" ry="20" fill="#FFFDF8" stroke="#7A5B44" stroke-width="3"/>
+  <ellipse cx="74" cy="68" rx="14" ry="10" fill="#E8D8C3" opacity="0.6"/>
+  <!-- Fluffy Neck & Bell -->
+  <ellipse cx="44" cy="60" rx="14" ry="14" fill="#FFFDF8" stroke="#7A5B44" stroke-width="2.8"/>
+  <path d="M35 66 Q44 73 53 66" fill="none" stroke="#E53935" stroke-width="4" stroke-linecap="round"/>
+  <circle cx="44" cy="74" r="5" fill="#FFD54F" stroke="#B7791F" stroke-width="2"/>
+  <!-- Ears -->
+  <ellipse cx="26" cy="40" rx="10" ry="5" transform="rotate(-25 26 40)" fill="#F3E6D3" stroke="#7A5B44" stroke-width="2.5"/>
+  <ellipse cx="56" cy="40" rx="10" ry="5" transform="rotate(25 56 40)" fill="#F3E6D3" stroke="#7A5B44" stroke-width="2.5"/>
+  <!-- Horns -->
+  <path d="M34 32 Q28 16 20 18 Q26 24 30 34 Z" fill="#D7B88E" stroke="#6D4C41" stroke-width="2.2"/>
+  <path d="M48 32 Q54 16 62 18 Q56 24 52 34 Z" fill="#D7B88E" stroke="#6D4C41" stroke-width="2.2"/>
+  <!-- Head -->
+  <ellipse cx="41" cy="46" rx="16" ry="15" fill="#FFFDF8" stroke="#7A5B44" stroke-width="3"/>
+  <!-- Beard -->
+  <path d="M36 59 L41 69 L46 59 Z" fill="#EDE0CE" stroke="#7A5B44" stroke-width="2"/>
+  <!-- Snout & Eyes -->
+  <ellipse cx="41" cy="52" rx="9" ry="6" fill="#F8D7DA"/>
+  <circle cx="38" cy="51" r="1.5" fill="#6D4C41"/>
+  <circle cx="44" cy="51" r="1.5" fill="#6D4C41"/>
+  <circle cx="34" cy="42" r="2.8" fill="#3E2723"/>
+  <circle cx="48" cy="42" r="2.8" fill="#3E2723"/>
+  <circle cx="33.2" cy="41.2" r="1" fill="#FFFFFF"/>
+  <circle cx="47.2" cy="41.2" r="1" fill="#FFFFFF"/>
+</svg>

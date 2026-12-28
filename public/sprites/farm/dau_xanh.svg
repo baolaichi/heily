@@ -1,0 +1,40 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256">
+  <defs>
+    <linearGradient id="beanLeaf" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#4ade80"/>
+      <stop offset="100%" stop-color="#15803d"/>
+    </linearGradient>
+    <linearGradient id="podGrad" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#bef264"/>
+      <stop offset="100%" stop-color="#65a30d"/>
+    </linearGradient>
+  </defs>
+  <!-- Thân khóm đậu -->
+  <path d="M128 214 L128 112" stroke="#166534" stroke-width="7" stroke-linecap="round"/>
+  <path d="M128 170 Q94 148 76 122" fill="none" stroke="#166534" stroke-width="5" stroke-linecap="round"/>
+  <path d="M128 164 Q166 142 182 118" fill="none" stroke="#166534" stroke-width="5" stroke-linecap="round"/>
+
+  <!-- Lá xanh tươi 3 cánh -->
+  <g fill="url(#beanLeaf)" stroke="#451a03" stroke-width="3.5" stroke-linejoin="round">
+    <ellipse cx="82" cy="112" rx="26" ry="17" transform="rotate(-28 82 112)"/>
+    <ellipse cx="174" cy="108" rx="26" ry="17" transform="rotate(28 174 108)"/>
+    <ellipse cx="128" cy="76" rx="28" ry="20"/>
+    <ellipse cx="96" cy="156" rx="20" ry="13" transform="rotate(-15 96 156)"/>
+    <ellipse cx="162" cy="154" rx="20" ry="13" transform="rotate(15 162 154)"/>
+  </g>
+
+  <!-- Quả đậu xanh lủng lẳng -->
+  <g fill="url(#podGrad)" stroke="#451a03" stroke-width="3.2">
+    <path d="M84 134 Q72 162 84 190 Q94 164 96 136 Z"/>
+    <path d="M108 138 Q106 168 118 194 Q124 166 118 138 Z"/>
+    <path d="M150 136 Q158 166 146 194 Q138 166 140 136 Z"/>
+    <path d="M170 130 Q182 158 170 186 Q160 160 160 130 Z"/>
+  </g>
+
+  <!-- Hạt đậu vàng hé lộ ở gốc -->
+  <g fill="#fef08a" stroke="#451a03" stroke-width="2.6">
+    <circle cx="116" cy="210" r="9"/>
+    <circle cx="130" cy="214" r="9.5"/>
+    <circle cx="144" cy="209" r="9"/>
+  </g>
+</svg>

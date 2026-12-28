@@ -3,31 +3,72 @@ import confetti from 'canvas-confetti';
 import { useCouple } from '../../context/CoupleContext';
 import {
   ActiveToolMode,
+  AuctionListing,
+  AutomationMode,
   BuildingKey,
+  BusinessModelId,
+  BusinessPlan,
   CoupleRole,
+  CropQuality,
   FarmState,
   FarmWorldState,
   FloatingPanelId,
   MarketListing,
+  PlayerSpecialty,
   SceneInteractTarget,
+  StaffCandidate,
+  SupplyContract,
+  TradeContract,
+  TxHistoryEntry,
+  WeatherKind,
 } from '../../types/game';
 import {
+  AUTOMATION_MODES,
   BUILDING_CONFIGS,
+  BUSINESS_MODELS,
+  DAILY_FARM_QUESTS,
+  DAILY_MAX_RAIDS,
   FARM_ACHIEVEMENTS,
   FARM_ANIMALS,
   FARM_CROPS,
   FARM_DECORATIONS,
   FARM_ITEMS,
+  FARM_MANAGEMENT_UNLOCK_LEVEL,
   FARM_PRODUCTS,
-  FARM_QUESTS,
+  FARM_STRUCTURES,
+  FARM_WEATHER,
+  FARM_WORKERS,
+  FIREWORK_RECIPES,
+  LAND_EXPANSION_TIERS,
+  MAIN_STORY_QUESTS,
+  MARKET_FEE_RATE,
+  MIN_PVP_LEVEL,
+  NPC_BUYERS,
+  PLAYER_SPECIALTIES,
+  RAID_PROTECTION_MS,
+  WEDDING_GOAL_DIAMONDS,
+  calculateNpcBuyerPrice,
+  createDefaultFarm,
   createInitialFarmWorld,
+  generateRecruitCandidates,
+  generateSupplyContracts,
+  generateTradeContracts,
   getAnimalProgress,
+  getEffectiveStructureLimit,
   getFarmGoodInfo,
+  getInventoryTotalUnits,
+  getLevelConfig,
+  getMaxPlotsByLand,
+  getMeatPriceBonusMultiplier,
+  getNextPlotCost,
   getPlotProgress,
   getSlaughterSlotCount,
   getSpeedMultiplier,
+  getStaffCapacity,
   getUnlockedBarnCount,
   getUnlockedPlotCount,
+  getWarehouseCapacity,
+  getWeatherByClock,
   normalizeFarmWorld,
 } from '../../data/farmData';
 import {
@@ -39,13 +80,84 @@ import {
 import HayDayFloatingPanels from '../../components/hayday/HayDayFloatingPanels';
 import IsometricFarmCanvas, { IsoCanvasHandle } from './components/IsometricFarmCanvas';
 import CoupleFarmHud from './components/CoupleFarmHud';
+import { ISO_PLOT_CELLS } from './isoRenderer';
 
-const FARM_GAME_ID = 'couple_farm_v1';
-const FARM_LOCAL_KEY = 'couple_farm_world_v1';
+const FARM_GAME_ID = 'couple_farm_v2';
+const FARM_LOCAL_KEY = 'couple_farm_world_v2';
 
 const getNow = () => Date.now();
+const getTodayStr = () => new Date().toISOString().slice(0, 10);
 const makeUid = (prefix: string) => `${prefix}_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
 const rollChance = (prob: number) => Math.random() < prob;
+
+function rollCropQuality(
+  farm: FarmState,
+  watered: boolean,
+  soilLv: number,
+  weather: WeatherKind
+): CropQuality {
+  const bonus =
+    (FARM_WEATHER[weather]?.fineBonus || 0) +
+    (watered ? 0.12 : 0) +
+    (soilLv >= 2 ? 0.15 : 0) +
+    ((farm.items?.tractor || 0) > 0 ? 0.1 : 0) +
+    ((farm.items?.auto_sprinkler || 0) > 0 ? 0.08 : 0) +
+    (farm.specialty === 'farmer' ? 0.2 : 0);
+  const r = Math.random();
+  if (r < Math.min(0.35, bonus * 0.45)) return 'premium';
+  if (r < Math.min(0.75, bonus * 1.15)) return 'fine';
+  return 'normal';
+}
+
+function addQualityToStock(
+  prevStock: FarmState['qualityStock'] | undefined,
+  goodId: string,
+  qty: number,
+  qual: CropQuality
+): Record<string, { fine?: number; premium?: number }> {
+  const next = { ...(prevStock || {}) };
+  if (qual === 'fine' || qual === 'premium') {
+    const cur = { ...(next[goodId] || {}) };
+    cur[qual] = (cur[qual] || 0) + qty;
+    next[goodId] = cur;
+  }
+  return next;
+}
+
+function playTetFireworkSound() {
+  try {
+    const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+    if (!AudioCtx) return;
+    const ctx = new AudioCtx();
+    const bursts = [0, 0.22, 0.45];
+    bursts.forEach((delay) => {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'triangle';
+      const t0 = ctx.currentTime + delay;
+      osc.frequency.setValueAtTime(220, t0);
+      osc.frequency.exponentialRampToValueAtTime(48, t0 + 0.24);
+      gain.gain.setValueAtTime(0.14, t0);
+      gain.gain.exponentialRampToValueAtTime(0.001, t0 + 0.26);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(t0);
+      osc.stop(t0 + 0.28);
+    });
+    setTimeout(() => {
+      ctx.close().catch(() => {});
+    }, 1200);
+  } catch {}
+}
+
+interface LevelUpRewardNotice {
+  newLevel: number;
+  title: string;
+  gold: number;
+  diamonds: number;
+  rep: number;
+  unlocksText: string;
+}
 
 interface TypedCoupleContext {
   coupleData: {
@@ -53,6 +165,22 @@ interface TypedCoupleContext {
     girl?: { nickname?: string; name?: string; avatar?: string };
   };
   myRole: CoupleRole;
+}
+
+function appendTx(
+  prev: FarmState,
+  text: string,
+  deltas?: { gold?: number; gems?: number; rep?: number }
+): TxHistoryEntry[] {
+  const entry: TxHistoryEntry = {
+    uid: makeUid('tx'),
+    text,
+    deltaGold: deltas?.gold,
+    deltaGems: deltas?.gems,
+    deltaRep: deltas?.rep,
+    timestamp: getNow(),
+  };
+  return [entry, ...(prev.txHistory || [])].slice(0, 20);
 }
 
 export default function CoupleFarmShell() {
@@ -68,9 +196,11 @@ export default function CoupleFarmShell() {
   const myAvatar = myRole === 'boy' ? boyAvatar : girlAvatar;
 
   const canvasRef = useRef<IsoCanvasHandle | null>(null);
+  const seenSharedFwRef = useRef<string | null>(null);
 
   const [world, setWorld] = useState<FarmWorldState>(() => {
     try {
+      localStorage.removeItem('couple_farm_world_v1');
       const saved = localStorage.getItem(FARM_LOCAL_KEY);
       if (saved) return normalizeFarmWorld(JSON.parse(saved)) as FarmWorldState;
     } catch {}
@@ -86,11 +216,31 @@ export default function CoupleFarmShell() {
 
   const [isVisiting, setIsVisiting] = useState(false);
   const [isFullscreen, setIsFullscreen] = useState(false);
+  const [isNight, setIsNight] = useState(() => {
+    const h = new Date().getHours();
+    return h >= 18 || h < 6;
+  });
+  const [tetMode, setTetMode] = useState(false);
   const [toolMode, setToolMode] = useState<ActiveToolMode>({ kind: 'inspect' });
   const [activePanel, setActivePanel] = useState<FloatingPanelId>(null);
   const [contextTarget, setContextTarget] = useState<SceneInteractTarget | null>(null);
+  const [levelUpNotice, setLevelUpNotice] = useState<LevelUpRewardNotice | null>(null);
   const [nowMs, setNowMs] = useState<number>(() => getNow());
   const [toastMsg, setToastMsg] = useState('');
+
+  useEffect(() => {
+    const fw = world.sharedFirework;
+    if (!fw || !fw.uid || seenSharedFwRef.current === fw.uid) return;
+    seenSharedFwRef.current = fw.uid;
+    if (getNow() - (fw.launchedAt || 0) < 20000) {
+      canvasRef.current?.launchFireworks(8, fw.style || 'classic');
+      playTetFireworkSound();
+      confetti({ particleCount: 75, spread: 95, origin: { y: 0.45 } });
+      if (fw.senderRole !== myRole) {
+        setToastMsg(`🎆 ${fw.senderName} vừa đốt ${fw.label} gửi tặng bạn!`);
+      }
+    }
+  }, [world.sharedFirework, myRole]);
 
   useEffect(() => {
     const id = setInterval(() => setNowMs(getNow()), 1000);
@@ -99,7 +249,7 @@ export default function CoupleFarmShell() {
 
   useEffect(() => {
     if (!toastMsg) return undefined;
-    const t = setTimeout(() => setToastMsg(''), 3400);
+    const t = setTimeout(() => setToastMsg(''), 3600);
     return () => clearTimeout(t);
   }, [toastMsg]);
 
@@ -132,32 +282,104 @@ export default function CoupleFarmShell() {
   const myFarm = world.farms[myRole];
   const viewingRole: CoupleRole = isVisiting ? partnerRole : myRole;
   const activeFarm = world.farms[viewingRole] || myFarm;
+  const isMarried = Boolean(world.wedding?.married);
+  const hasWell = (myFarm.placedStructures || []).some(
+    (s) => s.structureId === 'well' && (!s.buildReadyAt || s.buildReadyAt <= nowMs)
+  );
+  const hasWindmill = (myFarm.placedStructures || []).some(
+    (s) => s.structureId === 'windmill' && (!s.buildReadyAt || s.buildReadyAt <= nowMs)
+  );
+  const hasBakery = (myFarm.placedStructures || []).some(
+    (s) => s.structureId === 'bakery' && (!s.buildReadyAt || s.buildReadyAt <= nowMs)
+  );
+  const hasFeedMill = (myFarm.placedStructures || []).some(
+    (s) => s.structureId === 'feed_mill' && (!s.buildReadyAt || s.buildReadyAt <= nowMs)
+  );
+  const hasTruckDepot = (myFarm.placedStructures || []).some(
+    (s) => s.structureId === 'truck_depot' && (!s.buildReadyAt || s.buildReadyAt <= nowMs)
+  );
+  const hasTractor = (myFarm.items?.tractor || 0) > 0;
+  const hasAutoSprinkler = (myFarm.items?.auto_sprinkler || 0) > 0;
+  const weather: WeatherKind = getWeatherByClock(nowMs);
+  const workerRemainSec = myFarm.worker ? Math.max(0, Math.ceil((myFarm.worker.expiresAt - nowMs) / 1000)) : 0;
   const stealthRemainSec = Math.max(0, Math.ceil(((myFarm.invisUntil || 0) - nowMs) / 1000));
   const isStealthActive = stealthRemainSec > 0;
 
+  // Áp dụng công thức lên cấp theo LEVEL_CONFIGS (không hardcode!)
   const updateMyFarm = useCallback(
     async (updater: FarmState | ((prev: FarmState) => FarmState)) => {
       const prevFarm = worldRef.current.farms[myRole];
       const nextFarm = typeof updater === 'function' ? updater(prevFarm) : updater;
-      let lv = nextFarm.level || 1;
-      let xp = nextFarm.exp || 0;
-      let rewardGems = 0;
-      while (xp >= lv * 140) {
-        xp -= lv * 140;
+
+      let lv = Math.max(0, Number(nextFarm.level || 0));
+      let xp = Math.max(0, Number(nextFarm.exp || 0));
+      let rewardGold = 0;
+      let rewardDiamonds = 0;
+      let rewardRep = 0;
+      const items = { ...(nextFarm.items || {}) };
+      let latestUnlocked = '';
+      let latestTitle = '';
+
+      while (xp >= getLevelConfig(lv).expToNext) {
+        xp -= getLevelConfig(lv).expToNext;
         lv += 1;
-        rewardGems += 3;
+        const lvInfo = getLevelConfig(lv);
+        rewardGold += lvInfo.rewardGold;
+        rewardDiamonds += lvInfo.rewardDiamonds;
+        rewardRep += lvInfo.rewardRep;
+        latestUnlocked = lvInfo.unlocksText;
+        latestTitle = lvInfo.title;
+        if (lvInfo.rewardItem) {
+          if (lvInfo.rewardItem.id === 'guard_dog') {
+            nextFarm.guardActive = true;
+          } else {
+            items[lvInfo.rewardItem.id] = (items[lvInfo.rewardItem.id] || 0) + lvInfo.rewardItem.qty;
+          }
+        }
       }
+
+      const txList =
+        lv > (prevFarm.level || 0)
+          ? appendTx(nextFarm, `🆙 Lên Cấp ${lv} (${latestTitle}): +${rewardGold}💰 +${rewardDiamonds}💎`, {
+              gold: rewardGold,
+              gems: rewardDiamonds,
+              rep: rewardRep,
+            })
+          : nextFarm.txHistory;
+
       const leveled: FarmState = {
         ...nextFarm,
         level: lv,
         exp: xp,
-        diamonds: (nextFarm.diamonds ?? 12) + rewardGems,
+        gold: nextFarm.gold + rewardGold,
+        diamonds: (nextFarm.diamonds ?? 5) + rewardDiamonds,
+        reputation: (nextFarm.reputation ?? 0) + rewardRep,
+        items,
+        txHistory: txList,
       };
-      setWorld((prev) => ({
-        ...prev,
-        farms: { ...prev.farms, [myRole]: leveled },
-        lastUpdated: getNow(),
-      }));
+
+      setWorld((prev) => {
+        const next = {
+          ...prev,
+          farms: { ...prev.farms, [myRole]: leveled },
+          lastUpdated: getNow(),
+        };
+        worldRef.current = next;
+        return next;
+      });
+
+      if (lv > (prevFarm.level || 0)) {
+        confetti({ particleCount: 75, spread: 85, origin: { y: 0.55 } });
+        setLevelUpNotice({
+          newLevel: lv,
+          title: latestTitle,
+          gold: rewardGold,
+          diamonds: rewardDiamonds,
+          rep: rewardRep,
+          unlocksText: latestUnlocked,
+        });
+      }
+
       await syncPushGameSubnode(FARM_GAME_ID, `farms/${myRole}`, leveled);
     },
     [myRole]
@@ -165,12 +387,16 @@ export default function CoupleFarmShell() {
 
   const patchWorld = useCallback(
     async (nextFarmsPartial: Partial<Record<CoupleRole, FarmState>>, extraFields: Record<string, unknown> = {}) => {
-      setWorld((prev) => ({
-        ...prev,
-        ...extraFields,
-        farms: { ...prev.farms, ...nextFarmsPartial },
-        lastUpdated: getNow(),
-      }));
+      setWorld((prev) => {
+        const next = {
+          ...prev,
+          ...extraFields,
+          farms: { ...prev.farms, ...nextFarmsPartial },
+          lastUpdated: getNow(),
+        };
+        worldRef.current = next;
+        return next;
+      });
       await Promise.all([
         ...Object.entries(nextFarmsPartial).map(([r, f]) =>
           syncPushGameSubnode(FARM_GAME_ID, `farms/${r}`, f)
@@ -181,24 +407,442 @@ export default function CoupleFarmShell() {
     []
   );
 
+  const maxStorage = getWarehouseCapacity(myFarm.level, myFarm.buildings?.house, myFarm.placedStructures, nowMs, myFarm.landTier || 0);
+  const usedStorage = getInventoryTotalUnits(myFarm.inventory);
+
   const readySummary = useMemo(() => {
-    const unlockedP = getUnlockedPlotCount(myFarm.buildings?.house);
-    const unlockedB = getUnlockedBarnCount(myFarm.buildings?.barn);
+    const unlockedP = getUnlockedPlotCount(myFarm.buildings?.house, myFarm.level, myFarm.landTier || 0, myFarm.extraPlotsBought || 0);
+    const unlockedB = getUnlockedBarnCount(myFarm.buildings?.barn, myFarm.level, myFarm.landTier || 0);
+    const hasBarnBuilt = (myFarm.placedStructures || []).some(
+      (s) => s.structureId === 'barn' && (!s.buildReadyAt || s.buildReadyAt <= nowMs)
+    );
     const readyPlots = (myFarm.plots || []).slice(0, unlockedP).filter((p) => p.cropId && getPlotProgress(p, nowMs).ready).length;
-    const readyAnimals = (myFarm.animals || []).slice(0, unlockedB).filter((a) => a.animalId && getAnimalProgress(a, nowMs).byproductReady).length;
+    const readyAnimals = hasBarnBuilt
+      ? (myFarm.animals || []).slice(0, unlockedB).filter((a) => a.animalId && getAnimalProgress(a, nowMs).byproductReady).length
+      : 0;
     const readyMeats = (myFarm.slaughterQueue || []).filter((q) => q.readyAt <= nowMs).length;
     return readyPlots + readyAnimals + readyMeats;
   }, [myFarm, nowMs]);
 
-  const readyQuestCount = useMemo(
-    () =>
-      FARM_QUESTS.filter((q) => {
-        const cur = myFarm.questStats?.[q.metric as keyof typeof myFarm.questStats] || 0;
-        const claimed = myFarm.claimedQuests?.[q.id] || 0;
-        return cur >= (claimed + 1) * q.target;
-      }).length,
-    [myFarm.questStats, myFarm.claimedQuests]
-  );
+  // Vòng lặp 2 giây: hoàn tất xây dựng/nâng cấp + Nông Dân làm thuê tự trồng & thu hoạch!
+  useEffect(() => {
+    const id = setInterval(() => {
+      const f = worldRef.current.farms[myRole];
+      if (!f) return;
+      const now = getNow();
+      let changed = false;
+      let toast = '';
+
+      const upg = f.upgradingBuilding;
+      const upgFinished = Boolean(upg && upg.readyAt <= now);
+      if (upgFinished) changed = true;
+
+      const workerActive = Boolean(f.worker && f.worker.expiresAt > now);
+      const unlockedP = getUnlockedPlotCount(f.buildings?.house, f.level, f.landTier || 0, f.extraPlotsBought || 0);
+      const cap = getWarehouseCapacity(f.level, f.buildings?.house, f.placedStructures, now, f.landTier || 0);
+      let curUnits = getInventoryTotalUnits(f.inventory);
+      let workerHarv = 0;
+      let workerPlant = 0;
+
+      if (workerActive && f.worker) {
+        for (let i = 0; i < unlockedP; i++) {
+          const p = f.plots?.[i];
+          if (p?.cropId && getPlotProgress(p, now).ready) {
+            const cfg = FARM_CROPS[p.cropId as keyof typeof FARM_CROPS];
+            const qty = cfg?.harvestQty || 1;
+            if (curUnits + qty <= cap) {
+              workerHarv += 1;
+              curUnits += qty;
+              changed = true;
+            }
+          } else if (p && !p.cropId && f.worker.autoReplant !== false && f.worker.autoCropId) {
+            const cCfg = FARM_CROPS[f.worker.autoCropId as keyof typeof FARM_CROPS];
+            if (
+              cCfg &&
+              (f.level || 0) >= (cCfg.minLevel || 0) &&
+              (f.buildings?.garden || 1) >= cCfg.minGardenLv &&
+              f.gold >= cCfg.seedCost
+            ) {
+              workerPlant += 1;
+              changed = true;
+              break; // Gieo tối đa 1-2 ô mỗi nhịp cho tự nhiên!
+            }
+          }
+        }
+        if (f.worker.tier === 'manager') {
+          const hasBarn = (f.placedStructures || []).some(
+            (s) => s.structureId === 'barn' && (!s.buildReadyAt || s.buildReadyAt <= now)
+          );
+          if (hasBarn) {
+            const unlockedB = getUnlockedBarnCount(f.buildings?.barn, f.level, f.landTier || 0);
+            for (let j = 0; j < unlockedB; j++) {
+              const a = f.animals?.[j];
+              if (!a?.animalId) continue;
+              const prog = getAnimalProgress(a, now);
+              if (prog.byproductReady && curUnits + 1 <= cap) {
+                changed = true;
+                break;
+              }
+              if (prog.hungry && f.gold >= 10) {
+                changed = true;
+                break;
+              }
+            }
+          }
+        }
+      }
+
+      const staffList = Array.isArray(f.staff) ? f.staff : [];
+      const payrollDue = staffList.length > 0 && now - (f.lastPayrollAt || 0) >= 120000;
+      const autoMode = f.automationMode || 'manual';
+      const staffAutomationOn =
+        (f.level || 0) >= FARM_MANAGEMENT_UNLOCK_LEVEL &&
+        staffList.some((s) => s.status !== 'paused_unpaid') &&
+        autoMode !== 'manual';
+
+      if (payrollDue || staffAutomationOn) {
+        changed = true;
+      }
+
+      if (!changed) return;
+
+      void updateMyFarm((prev) => {
+        let nextGold = prev.gold;
+        let nextExp = prev.exp;
+        let nextRep = prev.reputation || 0;
+        const nextBuildings = { ...prev.buildings };
+        let nextUpgrading = prev.upgradingBuilding || null;
+        const nextInv = { ...(prev.inventory || {}) };
+        const nextItems = { ...(prev.items || {}) };
+        const nextTx = [...(prev.txHistory || [])];
+        let units = getInventoryTotalUnits(nextInv);
+        const maxCap = getWarehouseCapacity(prev.level, prev.buildings?.house, prev.placedStructures, now, prev.landTier || 0);
+        let nextStaff = [...(prev.staff || [])];
+        let nextPayrollAt = prev.lastPayrollAt || now;
+        let nextReport = prev.managerReport || '';
+
+        // 1. Trả lương định kỳ (FM-03, FM-11)
+        if (nextStaff.length > 0 && now - nextPayrollAt >= 120000) {
+          const totalWage = nextStaff.reduce((sum, s) => sum + (s.dailyWage || 40), 0);
+          nextPayrollAt = now;
+          if (nextGold >= totalWage) {
+            nextGold -= totalWage;
+            nextStaff = nextStaff.map((s) => ({ ...s, status: 'working' }));
+            nextTx.unshift({
+              uid: makeUid('pay'),
+              text: `💵 Trả lương nhân sự chu kỳ (-${totalWage}💰)`,
+              deltaGold: -totalWage,
+              timestamp: now,
+            });
+          } else {
+            // FM-11: Thiếu tiền -> tạm ngừng làm việc, KHÔNG xóa nhân viên
+            nextStaff = nextStaff.map((s) => ({ ...s, status: 'paused_unpaid' }));
+            nextReport = `⚠️ Không đủ ${totalWage}💰 trả lương! Nhân viên đang tạm nghỉ chờ chủ trại nạp thêm Gold.`;
+          }
+        }
+
+        if (prev.upgradingBuilding && prev.upgradingBuilding.readyAt <= now) {
+          const bk = prev.upgradingBuilding.buildingId;
+          const tLv = prev.upgradingBuilding.targetLevel;
+          nextBuildings[bk] = tLv;
+          nextRep += 10;
+          nextExp += 75 * Math.max(1, tLv - 1);
+          nextUpgrading = null;
+          const bName = BUILDING_CONFIGS[bk]?.name || bk;
+          nextTx.unshift({
+            uid: makeUid('tx'),
+            text: `🏗️ Hoàn tất nâng ${bName} lên Lv.${tLv}!`,
+            deltaRep: 10,
+            timestamp: now,
+          });
+          toast = `🎉 Hoàn tất nâng cấp ${bName} lên Lv.${tLv}!`;
+        }
+
+        let nextPlots = [...(prev.plots || [])];
+        let nextAnimals = [...(prev.animals || [])];
+        let nextWorker = prev.worker ? { ...prev.worker } : null;
+
+        // 2. Vận hành tự động qua Văn phòng Quản lý (Chế độ 2: Có quản lý & Chế độ 3: Chính sách)
+        const pLimit = getUnlockedPlotCount(nextBuildings.house, prev.level, prev.landTier || 0, prev.extraPlotsBought || 0);
+        const curMode = prev.automationMode || 'manual';
+        const activeFarmers = nextStaff.filter((s) => s.role === 'farmer' && s.status !== 'paused_unpaid');
+        const activeMgr = nextStaff.find((s) => s.role === 'manager' && s.status !== 'paused_unpaid');
+        if ((prev.level || 0) >= FARM_MANAGEMENT_UNLOCK_LEVEL && activeFarmers.length > 0 && curMode !== 'manual') {
+          const plan = prev.businessPlan || {
+            primaryCropId: 'sticky_rice',
+            primaryRatioPct: 60,
+            secondaryCropId: 'wheat',
+            minFeedReserve: 6,
+            preferredBuyerId: 'mai',
+            maxBudgetPerCycle: 120,
+            minSellPrice: 25,
+            autoSellLimit: 5,
+          };
+          const primaryTargetPlots = Math.max(1, Math.round((pLimit * (plan.primaryRatioPct || 60)) / 100));
+          let budgetUsed = 0;
+          const maxBudget = Math.max(0, plan.maxBudgetPerCycle || 120);
+          const avgEff =
+            activeFarmers.reduce((acc, fItem) => acc + (fItem.efficiency || 70), 0) / activeFarmers.length;
+          const speedBonus = Math.max(0.75, 1 - (avgEff - 60) * 0.004);
+          let tasksDone = 0;
+          let lackFunds = false;
+
+          nextPlots = nextPlots.map((p, idx) => {
+            if (idx >= pLimit) return p;
+            if (p.cropId && getPlotProgress(p, now).ready) {
+              const c = FARM_CROPS[p.cropId as keyof typeof FARM_CROPS];
+              const q = c?.harvestQty || 1;
+              if (units + q <= maxCap) {
+                nextInv[p.cropId] = (nextInv[p.cropId] || 0) + q;
+                units += q;
+                nextExp += (c?.exp || 12) + 2;
+                tasksDone += 1;
+                return { ...p, cropId: null, plantedAt: 0, durationMs: 0, watered: false };
+              }
+            } else if (!p.cropId) {
+              const wantCropId = idx < primaryTargetPlots ? plan.primaryCropId : plan.secondaryCropId;
+              const c = FARM_CROPS[wantCropId as keyof typeof FARM_CROPS];
+              if (
+                c &&
+                (prev.level || 0) >= (c.minLevel || 0) &&
+                (nextBuildings.garden || 1) >= c.minGardenLv
+              ) {
+                if (nextGold >= c.seedCost && budgetUsed + c.seedCost <= maxBudget) {
+                  const mult = getSpeedMultiplier(nextBuildings, 'garden') * speedBonus;
+                  const dur = Math.max(8000, Math.round(c.growSeconds * 1000 * mult));
+                  nextGold -= c.seedCost;
+                  budgetUsed += c.seedCost;
+                  tasksDone += 1;
+                  return { ...p, cropId: c.id, plantedAt: now, durationMs: dur, watered: true };
+                } else {
+                  lackFunds = true;
+                }
+              }
+            }
+            return p;
+          });
+
+          const hasBarn = (prev.placedStructures || []).some(
+            (s) => s.structureId === 'barn' && (!s.buildReadyAt || s.buildReadyAt <= now)
+          );
+          if (hasBarn) {
+            const bLimit = getUnlockedBarnCount(nextBuildings.barn, prev.level, prev.landTier || 0);
+            nextAnimals = nextAnimals.map((a, idx) => {
+              if (idx >= bLimit || !a.animalId) return a;
+              const ac = FARM_ANIMALS[a.animalId as keyof typeof FARM_ANIMALS];
+              const prog = getAnimalProgress(a, now);
+              if (prog.byproductReady && units + 1 <= maxCap && ac) {
+                nextInv[ac.byproductId] = (nextInv[ac.byproductId] || 0) + 1;
+                units += 1;
+                nextExp += 16;
+                tasksDone += 1;
+                if ('meatOnly' in ac && ac.meatOnly) {
+                  return { id: idx, animalId: null, raisedAt: 0, durationMs: 0, lastByproductAt: 0, fed: true };
+                }
+                return { ...a, lastByproductAt: now, fed: false };
+              }
+              if (prog.hungry && ac) {
+                const feedPacks = nextItems.animal_feed_pack || 0;
+                if (feedPacks > 0) {
+                  nextItems.animal_feed_pack = feedPacks - 1;
+                  tasksDone += 1;
+                  return { ...a, fed: true, lastByproductAt: now };
+                }
+                const fCost = ac.feedCostGold || 12;
+                if (nextGold >= fCost && budgetUsed + fCost <= maxBudget) {
+                  nextGold -= fCost;
+                  budgetUsed += fCost;
+                  tasksDone += 1;
+                  return { ...a, fed: true, lastByproductAt: now };
+                }
+              }
+              return a;
+            });
+          }
+
+          // Chế độ 3: Quản gia tự động bán lượng dư vượt mức tối thiểu nếu giá đạt yêu cầu (FM-05, FM-12)
+          if (curMode === 'policy' && activeMgr && (nextItems.wheat || nextInv.wheat || 0) >= 0) {
+            const buyer = NPC_BUYERS[plan.preferredBuyerId as keyof typeof NPC_BUYERS] || NPC_BUYERS.mai;
+            const trust = prev.buyerTrust?.[buyer.id] || 0;
+            const candidateGood = Object.keys(nextInv).find((gid) => {
+              const qty = nextInv[gid] || 0;
+              if (qty <= (plan.minFeedReserve || 6)) return false;
+              const unitP = calculateNpcBuyerPrice(gid, buyer.id, 'normal', trust);
+              return (buyer.wants.includes('all') || buyer.wants.includes(gid)) && unitP >= (plan.minSellPrice || 20);
+            });
+            if (candidateGood) {
+              const sellQty = Math.min(plan.autoSellLimit || 5, (nextInv[candidateGood] || 0) - (plan.minFeedReserve || 6));
+              if (sellQty > 0) {
+                const unitP = calculateNpcBuyerPrice(candidateGood, buyer.id, 'normal', trust);
+                const rev = unitP * sellQty;
+                nextInv[candidateGood] = (nextInv[candidateGood] || 0) - sellQty;
+                nextGold += rev;
+                nextRep += Math.max(1, sellQty);
+                nextReport = `⚙️ Quản gia ${activeMgr.name} vừa xuất ${sellQty} ${getFarmGoodInfo(candidateGood).name} cho ${buyer.name} (+${rev}💰).`;
+              }
+            }
+          }
+
+          if (lackFunds) {
+            nextReport = '⚠️ Hết ngân sách chu kỳ hoặc thiếu Gold gieo hạt! Quản gia đã tạm dừng mua giống (FM-04/FM-12).';
+          } else if ((nextInv.wheat || 0) + (nextItems.animal_feed_pack || 0) < (plan.minFeedReserve || 6)) {
+            nextReport = `📢 Báo cáo Quản gia: Tồn kho ngô/cám (${(nextInv.wheat || 0) + (nextItems.animal_feed_pack || 0)}) đang dưới mức tối thiểu ${plan.minFeedReserve}!`;
+          } else if (!nextReport || tasksDone > 0) {
+            nextReport = `✅ Quản lý vận hành ổn định (${activeFarmers.length} nông dân • ${AUTOMATION_MODES[curMode]?.name}).`;
+          }
+          if (tasksDone > 0) {
+            nextStaff = nextStaff.map((s) =>
+              s.status === 'working' ? { ...s, tasksCompleted: (s.tasksCompleted || 0) + 1, exp: (s.exp || 0) + 4 } : s
+            );
+          }
+        }
+
+        if (nextWorker && nextWorker.expiresAt > now) {
+          const wHasWell = (prev.placedStructures || []).some(
+            (s) => s.structureId === 'well' && (!s.buildReadyAt || s.buildReadyAt <= now)
+          );
+          nextPlots = nextPlots.map((p, idx) => {
+            if (idx >= pLimit) return p;
+            if (p.cropId && getPlotProgress(p, now).ready) {
+              const c = FARM_CROPS[p.cropId as keyof typeof FARM_CROPS];
+              const q = c?.harvestQty || 1;
+              if (units + q <= maxCap) {
+                nextInv[p.cropId] = (nextInv[p.cropId] || 0) + q;
+                units += q;
+                nextExp += c?.exp || 12;
+                if (rollChance(0.5)) nextItems.firework_paper = (nextItems.firework_paper || 0) + 1;
+                nextWorker!.harvestedCount = (nextWorker!.harvestedCount || 0) + 1;
+                return { ...p, cropId: null, plantedAt: 0, durationMs: 0 };
+              }
+            } else if (!p.cropId && nextWorker!.autoReplant !== false && nextWorker!.autoCropId) {
+              const c = FARM_CROPS[nextWorker!.autoCropId as keyof typeof FARM_CROPS];
+              if (
+                c &&
+                (prev.level || 0) >= (c.minLevel || 0) &&
+                (nextBuildings.garden || 1) >= c.minGardenLv &&
+                nextGold >= c.seedCost
+              ) {
+                const mult = getSpeedMultiplier(nextBuildings, 'garden') * (wHasWell ? 0.9 : 1);
+                const dur = Math.max(8000, Math.round(c.growSeconds * 1000 * mult));
+                nextGold -= c.seedCost;
+                nextWorker!.plantedCount = (nextWorker!.plantedCount || 0) + 1;
+                return { ...p, cropId: c.id, plantedAt: now, durationMs: dur };
+              }
+            }
+            return p;
+          });
+
+          if (nextWorker.tier === 'manager') {
+            const hasBarn = (prev.placedStructures || []).some(
+              (s) => s.structureId === 'barn' && (!s.buildReadyAt || s.buildReadyAt <= now)
+            );
+            if (hasBarn) {
+              const bLimit = getUnlockedBarnCount(nextBuildings.barn, prev.level, prev.landTier || 0);
+              nextAnimals = nextAnimals.map((a, idx) => {
+                if (idx >= bLimit || !a.animalId) return a;
+                const ac = FARM_ANIMALS[a.animalId as keyof typeof FARM_ANIMALS];
+                const prog = getAnimalProgress(a, now);
+                if (prog.byproductReady && units + 1 <= maxCap && ac) {
+                  nextInv[ac.byproductId] = (nextInv[ac.byproductId] || 0) + 1;
+                  units += 1;
+                  nextExp += 16;
+                  if ('meatOnly' in ac && ac.meatOnly) {
+                    return { id: idx, animalId: null, raisedAt: 0, durationMs: 0, lastByproductAt: 0, fed: true };
+                  }
+                  return { ...a, lastByproductAt: now, fed: false };
+                }
+                if (prog.hungry && ac) {
+                  const feedCost = Math.round((ac.feedCostGold || 12) * ((nextBuildings.barn || 1) >= 4 ? 0.7 : 1));
+                  if (nextGold >= feedCost) {
+                    nextGold -= feedCost;
+                    nextExp += 8;
+                    return { ...a, fed: true, lastByproductAt: now };
+                  }
+                }
+                return a;
+              });
+            }
+          }
+        }
+
+        return {
+          ...prev,
+          gold: nextGold,
+          exp: nextExp,
+          reputation: nextRep,
+          buildings: nextBuildings,
+          upgradingBuilding: nextUpgrading,
+          plots: nextPlots,
+          animals: nextAnimals,
+          worker: nextWorker,
+          staff: nextStaff,
+          lastPayrollAt: nextPayrollAt,
+          managerReport: nextReport || prev.managerReport,
+          inventory: nextInv,
+          items: nextItems,
+          txHistory: nextTx.slice(0, 20),
+        };
+      });
+
+      if (toast) {
+        confetti({ particleCount: 65, spread: 80, origin: { y: 0.6 } });
+        setToastMsg(toast);
+      } else if (workerHarv > 0 || workerPlant > 0) {
+        canvasRef.current?.spawnEmote(workerHarv > 0 ? '🌾' : '🌱');
+      }
+
+      // Tự động kết toán các phiên đấu giá đã hết hạn
+      const curAuctions = worldRef.current.auctions || [];
+      const expired = curAuctions.filter((a) => !a.settled && a.endsAt <= now);
+      if (expired.length > 0 && myRole === 'boy') {
+        const nextFarms = { ...worldRef.current.farms };
+        const nextAuctions = curAuctions
+          .map((auc) => {
+            if (auc.settled || auc.endsAt > now) return auc;
+            const seller = { ...nextFarms[auc.sellerRole] };
+            const sInv = { ...(seller.inventory || {}) };
+            if (auc.highestBidder) {
+              const buyer = { ...nextFarms[auc.highestBidder] };
+              const bInv = { ...(buyer.inventory || {}) };
+              bInv[auc.itemId] = (bInv[auc.itemId] || 0) + auc.qty;
+              buyer.inventory = bInv;
+              const fee = seller.specialty === 'merchant' ? 0 : Math.round(auc.currentBid * MARKET_FEE_RATE);
+              seller.gold = seller.gold + Math.max(1, auc.currentBid - fee);
+              seller.reputation = (seller.reputation || 0) + 8;
+              nextFarms[auc.highestBidder] = buyer;
+            } else {
+              sInv[auc.itemId] = (sInv[auc.itemId] || 0) + auc.qty;
+              seller.inventory = sInv;
+            }
+            nextFarms[auc.sellerRole] = seller;
+            return { ...auc, settled: true };
+          })
+          .filter((a) => !a.settled || now - a.endsAt < 10000);
+
+        void patchWorld(
+          { boy: nextFarms.boy, girl: nextFarms.girl },
+          { auctions: nextAuctions }
+        );
+      }
+    }, 2000);
+    return () => clearInterval(id);
+  }, [myRole, patchWorld, updateMyFarm]);
+
+  const readyQuestCount = useMemo(() => {
+    const mainReady = MAIN_STORY_QUESTS.filter((q) => {
+      const cur = myFarm.questStats?.[q.metric as keyof typeof myFarm.questStats] || 0;
+      const done = Boolean(myFarm.claimedQuests?.[q.id]);
+      return !done && cur >= q.target;
+    }).length;
+    const today = getTodayStr();
+    const dStats = myFarm.dailyQuestStats?.date === today ? myFarm.dailyQuestStats : null;
+    const dailyReady = DAILY_FARM_QUESTS.filter((q) => {
+      const cur = dStats ? Number((dStats as Record<string, unknown>)[q.metric] || 0) : 0;
+      const done = Boolean(myFarm.claimedDailyQuests?.[q.id]);
+      return !done && cur >= q.target;
+    }).length;
+    return mainReady + dailyReady;
+  }, [myFarm.questStats, myFarm.claimedQuests, myFarm.dailyQuestStats, myFarm.claimedDailyQuests]);
 
   const readyAchCount = useMemo(
     () =>
@@ -209,9 +853,14 @@ export default function CoupleFarmShell() {
     [myFarm.questStats, myFarm.claimedQuests]
   );
 
+  // ========= TRỒNG TRỌT =========
   const handlePlantCrop = async (plotIdx: number, cropId: string) => {
     const cfg = FARM_CROPS[cropId as keyof typeof FARM_CROPS];
     if (!cfg) return;
+    if ((myFarm.level || 0) < (cfg.minLevel || 0)) {
+      setToastMsg(`Cần đạt Level ${cfg.minLevel} để mở khóa ${cfg.name}!`);
+      return;
+    }
     if ((myFarm.buildings?.garden || 1) < cfg.minGardenLv) {
       setToastMsg(`Cần Vườn Lv.${cfg.minGardenLv} để trồng ${cfg.name}!`);
       return;
@@ -220,61 +869,167 @@ export default function CoupleFarmShell() {
       setToastMsg(`Thiếu ${cfg.seedCost}💰 mua hạt ${cfg.name}!`);
       return;
     }
-    const mult = getSpeedMultiplier(myFarm.buildings, 'garden');
+    const mult =
+      getSpeedMultiplier(myFarm.buildings, 'garden') *
+      (hasWell ? 0.9 : 1) *
+      (FARM_WEATHER[weather]?.growMult || 1) *
+      (hasTractor ? 0.8 : 1) *
+      (myFarm.specialty === 'farmer' ? 0.85 : 1) *
+      (hasAutoSprinkler ? 0.9 : 1);
     const durationMs = Math.max(8000, Math.round(cfg.growSeconds * 1000 * mult));
     const ts = getNow();
+    const autoWatered = hasAutoSprinkler || weather === 'rainy';
     await updateMyFarm((prev) => {
       const plots = [...prev.plots];
-      plots[plotIdx] = { id: plotIdx, cropId, plantedAt: ts, durationMs };
-      return { ...prev, gold: prev.gold - cfg.seedCost, plots };
+      plots[plotIdx] = {
+        ...plots[plotIdx],
+        id: plotIdx,
+        cropId,
+        plantedAt: ts,
+        durationMs,
+        watered: autoWatered,
+      };
+      return {
+        ...prev,
+        gold: prev.gold - cfg.seedCost,
+        plots,
+        txHistory: appendTx(prev, `🌱 Gieo ${cfg.name}`, { gold: -cfg.seedCost }),
+      };
     });
     canvasRef.current?.spawnEmote(cfg.icon);
     setContextTarget(null);
-    setToastMsg(`🌱 Đã gieo ${cfg.icon} ${cfg.name}!`);
+    setToastMsg(
+      `🌱 Đã gieo ${cfg.icon} ${cfg.name}${autoWatered ? ' (💧 Tự động tưới ẩm!)' : ''}!`
+    );
+  };
+
+  const handleWaterPlot = async (plotIdx: number) => {
+    const plot = myFarm.plots?.[plotIdx];
+    if (!plot?.cropId || plot.watered || getPlotProgress(plot, nowMs).ready) return;
+    const boostMs = Math.max(3000, Math.round((plot.durationMs || 20000) * 0.15));
+    await updateMyFarm((prev) => {
+      const plots = [...prev.plots];
+      plots[plotIdx] = {
+        ...plots[plotIdx],
+        plantedAt: Math.max(0, (plots[plotIdx]?.plantedAt || getNow()) - boostMs),
+        watered: true,
+      };
+      return {
+        ...prev,
+        plots,
+        exp: prev.exp + 5,
+      };
+    });
+    canvasRef.current?.spawnEmote('💧');
+    setToastMsg('💧 Đã tưới nước giữ ẩm (-15% thời gian & tăng chất lượng)!');
+  };
+
+  const handleUpgradePlotSoil = async (plotIdx: number) => {
+    const plot = myFarm.plots?.[plotIdx];
+    if (!plot || (plot.soilLv || 1) >= 2) return;
+    if (myFarm.gold < 50) {
+      setToastMsg('Cần 50💰 để cải tạo đất màu mỡ Lv.2!');
+      return;
+    }
+    await updateMyFarm((prev) => {
+      const plots = [...prev.plots];
+      plots[plotIdx] = { ...plots[plotIdx], soilLv: 2 };
+      return {
+        ...prev,
+        gold: prev.gold - 50,
+        plots,
+        exp: prev.exp + 20,
+        txHistory: appendTx(prev, `🪨 Cải tạo Ô Đất #${plotIdx + 1} lên Lv.2`, { gold: -50 }),
+      };
+    });
+    canvasRef.current?.spawnEmote('✨');
+    setToastMsg(`🪨 Đã cải tạo Ô Đất #${plotIdx + 1} lên Lv.2 (+Tỷ lệ nông sản Hảo Hạng)!`);
   };
 
   const handleHarvestPlot = async (plotIdx: number) => {
     const plot = myFarm.plots?.[plotIdx];
     if (!plot?.cropId || !getPlotProgress(plot, nowMs).ready) return;
     const cfg = FARM_CROPS[plot.cropId as keyof typeof FARM_CROPS];
-    const qty = (myFarm.buildings?.garden || 1) >= 4 && rollChance(0.25) ? 2 : 1;
+    const baseQty = cfg?.harvestQty || 1;
+    const qty = (myFarm.buildings?.garden || 1) >= 4 && rollChance(0.25) ? baseQty * 2 : baseQty;
+
+    if (usedStorage + qty > maxStorage) {
+      setToastMsg(`📦 Kho đã đầy (${usedStorage}/${maxStorage})! Hãy bán bớt hàng hoặc nâng cấp Nhà!`);
+      return;
+    }
+
+    const qual = rollCropQuality(myFarm, Boolean(plot.watered), plot.soilLv || 1, weather);
+    const qualLabel = qual === 'premium' ? ' 👑Thượng Hạng' : qual === 'fine' ? ' ✨Hảo Hạng' : '';
+    const today = getTodayStr();
     await updateMyFarm((prev) => {
       const plots = [...prev.plots];
-      plots[plotIdx] = { id: plotIdx, cropId: null, plantedAt: 0, durationMs: 0 };
+      plots[plotIdx] = {
+        ...plots[plotIdx],
+        id: plotIdx,
+        cropId: null,
+        plantedAt: 0,
+        durationMs: 0,
+        watered: false,
+      };
       const inv = { ...(prev.inventory || {}) };
       inv[plot.cropId!] = (inv[plot.cropId!] || 0) + qty;
+      const qStock = addQualityToStock(prev.qualityStock, plot.cropId!, qty, qual);
+      const items = { ...(prev.items || {}) };
+      if (rollChance(0.6)) {
+        items.firework_paper = (items.firework_paper || 0) + 1;
+      }
+      const dStats =
+        prev.dailyQuestStats?.date === today
+          ? prev.dailyQuestStats
+          : { date: today, harvestCount: 0, slaughterCount: 0, sellCount: 0, feedCount: 0 };
+
       return {
         ...prev,
         plots,
         inventory: inv,
-        exp: prev.exp + (cfg?.exp || 12) * qty,
+        qualityStock: qStock,
+        items,
+        exp: prev.exp + (cfg?.exp || 12) + (qual === 'premium' ? 10 : qual === 'fine' ? 5 : 0),
         questStats: { ...prev.questStats, harvestCount: (prev.questStats?.harvestCount || 0) + 1 },
+        dailyQuestStats: { ...dStats, harvestCount: dStats.harvestCount + 1 },
+        txHistory: appendTx(prev, `🌾 Thu hoạch +${qty} ${cfg?.name || plot.cropId}${qualLabel}`),
       };
     });
-    canvasRef.current?.spawnEmote(`+${qty}${cfg?.icon || '🌾'}`);
+    canvasRef.current?.spawnEmote(`+${qty}${cfg?.icon || '🌽'}`);
     setContextTarget(null);
-    setToastMsg(`🌾 Thu hoạch +${qty} ${cfg?.icon} ${cfg?.name}!`);
+    setToastMsg(`🌾 Thu hoạch +${qty} ${cfg?.icon} ${cfg?.name}${qualLabel}!`);
   };
 
   const handleHarvestAll = async () => {
     if (isVisiting) return;
     const now = getNow();
+    const today = getTodayStr();
     let count = 0;
+
     await updateMyFarm((prev) => {
+      const cap = getWarehouseCapacity(prev.level, prev.buildings?.house, prev.placedStructures, now, prev.landTier || 0);
+      let curUnits = getInventoryTotalUnits(prev.inventory);
       const inv = { ...(prev.inventory || {}) };
-      const unlockedP = getUnlockedPlotCount(prev.buildings?.house);
-      const unlockedB = getUnlockedBarnCount(prev.buildings?.barn);
+      let qStock = { ...(prev.qualityStock || {}) };
+      const unlockedP = getUnlockedPlotCount(prev.buildings?.house, prev.level, prev.landTier || 0, prev.extraPlotsBought || 0);
+      const unlockedB = getUnlockedBarnCount(prev.buildings?.barn, prev.level, prev.landTier || 0);
       let gainExp = 0;
       let cropH = 0;
 
       const plots = prev.plots.map((p, idx) => {
         if (idx < unlockedP && p.cropId && getPlotProgress(p, now).ready) {
-          const bonus = (prev.buildings?.garden || 1) >= 4 && rollChance(0.25) ? 2 : 1;
-          inv[p.cropId] = (inv[p.cropId] || 0) + bonus;
-          gainExp += (FARM_CROPS[p.cropId as keyof typeof FARM_CROPS]?.exp || 10) * bonus;
-          cropH += 1;
-          count += 1;
-          return { id: idx, cropId: null, plantedAt: 0, durationMs: 0 };
+          const cfg = FARM_CROPS[p.cropId as keyof typeof FARM_CROPS];
+          const qty = (prev.buildings?.garden || 1) >= 4 && rollChance(0.25) ? (cfg?.harvestQty || 1) * 2 : (cfg?.harvestQty || 1);
+          if (curUnits + qty <= cap) {
+            inv[p.cropId] = (inv[p.cropId] || 0) + qty;
+            const qual = rollCropQuality(prev, Boolean(p.watered), p.soilLv || 1, weather);
+            qStock = addQualityToStock(qStock, p.cropId, qty, qual);
+            curUnits += qty;
+            gainExp += (cfg?.exp || 12) + (qual === 'premium' ? 8 : qual === 'fine' ? 4 : 0);
+            cropH += 1;
+            count += 1;
+            return { ...p, id: idx, cropId: null, plantedAt: 0, durationMs: 0, watered: false };
+          }
         }
         return p;
       });
@@ -282,11 +1037,15 @@ export default function CoupleFarmShell() {
       const animals = prev.animals.map((a, idx) => {
         if (idx < unlockedB && a.animalId && getAnimalProgress(a, now).byproductReady) {
           const ac = FARM_ANIMALS[a.animalId as keyof typeof FARM_ANIMALS];
-          if (ac) {
+          if (ac && curUnits + 1 <= cap) {
             inv[ac.byproductId] = (inv[ac.byproductId] || 0) + 1;
+            curUnits += 1;
             gainExp += 16;
             count += 1;
-            return { ...a, lastByproductAt: now };
+            if ('meatOnly' in ac && ac.meatOnly) {
+              return { id: idx, animalId: null, raisedAt: 0, durationMs: 0, lastByproductAt: 0, fed: true };
+            }
+            return { ...a, lastByproductAt: now, fed: false }; // Thu xong chờ cho ăn lần sau
           }
         }
         return a;
@@ -294,8 +1053,9 @@ export default function CoupleFarmShell() {
 
       const queue: typeof prev.slaughterQueue = [];
       (prev.slaughterQueue || []).forEach((q) => {
-        if (q.readyAt <= now) {
+        if (q.readyAt <= now && curUnits + 1 <= cap) {
           inv[q.productId] = (inv[q.productId] || 0) + 1;
+          curUnits += 1;
           gainExp += 35;
           count += 1;
         } else {
@@ -303,57 +1063,193 @@ export default function CoupleFarmShell() {
         }
       });
 
+      const items = { ...(prev.items || {}) };
+      if (cropH > 0 && rollChance(0.65)) {
+        items.firework_paper = (items.firework_paper || 0) + 1;
+      }
+      if (count > cropH && rollChance(0.55)) {
+        items.firework_powder = (items.firework_powder || 0) + 1;
+      }
+
+      const dStats =
+        prev.dailyQuestStats?.date === today
+          ? prev.dailyQuestStats
+          : { date: today, harvestCount: 0, slaughterCount: 0, sellCount: 0, feedCount: 0 };
+
       return {
         ...prev,
         plots,
         animals,
         slaughterQueue: queue,
         inventory: inv,
+        qualityStock: qStock,
+        items,
         exp: prev.exp + gainExp,
         questStats: { ...prev.questStats, harvestCount: (prev.questStats?.harvestCount || 0) + cropH },
+        dailyQuestStats: { ...dStats, harvestCount: dStats.harvestCount + cropH },
       };
     });
+
     if (count > 0) {
       confetti({ particleCount: 45, spread: 60, origin: { y: 0.7 } });
       canvasRef.current?.spawnEmote('🎉');
-      setToastMsg(`✨ Đã thu hoạch gọn ${count} thành phẩm!`);
+      setToastMsg(`✨ Đã thu hoạch gọn ${count} sản phẩm vào kho!`);
+    } else {
+      setToastMsg(`📦 Kho đã đầy (${usedStorage}/${maxStorage})!`);
     }
   };
 
+  // ========= CHĂN NUÔI, CHO ĂN & LÒ MỔ =========
   const handleRaiseAnimal = async (barnIdx: number, animalId: string) => {
     const cfg = FARM_ANIMALS[animalId as keyof typeof FARM_ANIMALS];
-    if (!cfg || myFarm.gold < cfg.buyCost) {
-      setToastMsg(`Không đủ ${cfg?.buyCost || 0}💰!`);
+    if (!cfg) return;
+    if ((myFarm.level || 0) < (cfg.minLevel || 1)) {
+      setToastMsg(`Cần đạt Level ${cfg.minLevel} để mở khóa nuôi ${cfg.name}!`);
       return;
     }
-    const mult = getSpeedMultiplier(myFarm.buildings, 'barn');
+    if ((myFarm.buildings?.barn || 1) < cfg.minBarnLv) {
+      setToastMsg(`Cần Chuồng Lv.${cfg.minBarnLv} để nuôi ${cfg.name}!`);
+      return;
+    }
+    if (myFarm.gold < cfg.buyCost) {
+      setToastMsg(`Không đủ ${cfg.buyCost}💰!`);
+      return;
+    }
+    const mult =
+      getSpeedMultiplier(myFarm.buildings, 'barn') * (myFarm.specialty === 'rancher' ? 0.8 : 1);
     const durationMs = Math.max(10000, Math.round(cfg.growSeconds * 1000 * mult));
     const ts = getNow();
     await updateMyFarm((prev) => {
       const animals = [...prev.animals];
-      animals[barnIdx] = { id: barnIdx, animalId, raisedAt: ts, durationMs, lastByproductAt: 0 };
-      return { ...prev, gold: prev.gold - cfg.buyCost, animals };
+      animals[barnIdx] = { id: barnIdx, animalId, raisedAt: ts, durationMs, lastByproductAt: 0, fed: true };
+      return {
+        ...prev,
+        gold: prev.gold - cfg.buyCost,
+        animals,
+        txHistory: appendTx(prev, `${cfg.icon} Mua giống ${cfg.name}`, { gold: -cfg.buyCost }),
+      };
     });
     canvasRef.current?.spawnEmote(cfg.icon);
     setContextTarget(null);
-    setToastMsg(`${cfg.icon} Thả nuôi ${cfg.name}!`);
+    setToastMsg(`${cfg.icon} Đã thả nuôi ${cfg.name}!`);
+  };
+
+  const handleFeedAnimal = async (barnIdx: number, mode: boolean | 'corn' | 'pack' | 'gold' = false) => {
+    const slot = myFarm.animals?.[barnIdx];
+    if (!slot?.animalId) return;
+    const cfg = FARM_ANIMALS[slot.animalId as keyof typeof FARM_ANIMALS];
+    const discount = (myFarm.buildings?.barn || 1) >= 4 ? 0.7 : 1;
+    const goldCost = Math.round((cfg.feedCostGold || 12) * discount);
+    const resolvedMode = mode === true ? 'corn' : mode === false ? 'gold' : mode;
+
+    if (resolvedMode === 'corn' && (myFarm.inventory?.wheat || 0) < 1) {
+      setToastMsg('Trong kho không có 🌽 Ngô Vàng để cho ăn!');
+      return;
+    }
+    if (resolvedMode === 'pack' && (myFarm.items?.animal_feed_pack || 0) < 1) {
+      setToastMsg('Hết 🥣 Túi Cám Gia Súc! Hãy ép thêm trong Kho hoặc mua tại Sạp.');
+      return;
+    }
+    if (resolvedMode === 'gold' && myFarm.gold < goldCost) {
+      setToastMsg(`Cần ${goldCost}💰 hoặc 1 🌽 Ngô / 🥣 Túi Cám để cho ăn!`);
+      return;
+    }
+
+    const ts = getNow();
+    const today = getTodayStr();
+    await updateMyFarm((prev) => {
+      const animals = [...prev.animals];
+      animals[barnIdx] = { ...slot, fed: true, lastByproductAt: ts };
+      const inv = { ...(prev.inventory || {}) };
+      const items = { ...(prev.items || {}) };
+      if (resolvedMode === 'corn') inv.wheat = Math.max(0, (inv.wheat || 0) - 1);
+      if (resolvedMode === 'pack') items.animal_feed_pack = Math.max(0, (items.animal_feed_pack || 0) - 1);
+      const dStats =
+        prev.dailyQuestStats?.date === today
+          ? prev.dailyQuestStats
+          : { date: today, harvestCount: 0, slaughterCount: 0, sellCount: 0, feedCount: 0 };
+
+      return {
+        ...prev,
+        gold: resolvedMode === 'gold' ? prev.gold - goldCost : prev.gold,
+        inventory: inv,
+        items,
+        animals,
+        exp: prev.exp + (resolvedMode === 'pack' ? 14 : 10),
+        questStats: { ...prev.questStats, feedCount: (prev.questStats?.feedCount || 0) + 1 },
+        dailyQuestStats: { ...dStats, feedCount: dStats.feedCount + 1 },
+      };
+    });
+    canvasRef.current?.spawnEmote(resolvedMode === 'pack' ? '🥣' : '🌽');
+    setToastMsg(`🌽 Đã cho ${cfg.name} ăn no (+${resolvedMode === 'pack' ? 14 : 10} XP)!`);
+  };
+
+  const handleCraftAnimalFeed = async () => {
+    const wheatHave = myFarm.inventory?.wheat || 0;
+    const riceHave = myFarm.inventory?.sticky_rice || 0;
+    if (wheatHave < 2 || riceHave < 1) {
+      setToastMsg('Cần 2 🌽 Ngô Vàng + 1 🌾 Lúa Nếp để ép Túi Cám!');
+      return;
+    }
+    const yieldPacks = hasFeedMill ? 4 : 3;
+    await updateMyFarm((prev) => ({
+      ...prev,
+      inventory: {
+        ...(prev.inventory || {}),
+        wheat: Math.max(0, (prev.inventory?.wheat || 0) - 2),
+        sticky_rice: Math.max(0, (prev.inventory?.sticky_rice || 0) - 1),
+      },
+      items: {
+        ...(prev.items || {}),
+        animal_feed_pack: (prev.items?.animal_feed_pack || 0) + yieldPacks,
+      },
+      exp: prev.exp + 18,
+      txHistory: appendTx(prev, `🥣 Ép thành công +${yieldPacks} Túi Cám Gia Súc`),
+    }));
+    canvasRef.current?.spawnEmote('🥣');
+    setToastMsg(`🥣 Đã ép +${yieldPacks} Túi Cám Gia Súc${hasFeedMill ? ' (Ưu đãi Xưởng Cám +1)' : ''}!`);
   };
 
   const handleCollectByproduct = async (barnIdx: number) => {
     const slot = myFarm.animals?.[barnIdx];
     if (!slot?.animalId || !getAnimalProgress(slot, nowMs).byproductReady) return;
+    if (usedStorage + 1 > maxStorage) {
+      setToastMsg(`📦 Kho đầy (${usedStorage}/${maxStorage})!`);
+      return;
+    }
     const cfg = FARM_ANIMALS[slot.animalId as keyof typeof FARM_ANIMALS];
+    const isMeatOnly = Boolean('meatOnly' in cfg && cfg.meatOnly);
     const ts = getNow();
     await updateMyFarm((prev) => {
       const animals = [...prev.animals];
-      animals[barnIdx] = { ...slot, lastByproductAt: ts };
+      animals[barnIdx] = isMeatOnly
+        ? { id: barnIdx, animalId: null, raisedAt: 0, durationMs: 0, lastByproductAt: 0, fed: true }
+        : { ...slot, lastByproductAt: ts, fed: false };
       const inv = { ...(prev.inventory || {}) };
       inv[cfg.byproductId] = (inv[cfg.byproductId] || 0) + 1;
-      return { ...prev, animals, inventory: inv, exp: prev.exp + 18 };
+      const items = { ...(prev.items || {}) };
+      if (rollChance(0.55)) {
+        items.firework_powder = (items.firework_powder || 0) + 1;
+      }
+      return {
+        ...prev,
+        animals,
+        inventory: inv,
+        items,
+        exp: prev.exp + (isMeatOnly ? cfg.exp || 80 : 18),
+        txHistory: appendTx(
+          prev,
+          `${cfg.byproductIcon} Thu hoạch 1 ${cfg.byproductName}${isMeatOnly ? ' (xuất chuồng)' : ''}`
+        ),
+      };
     });
     canvasRef.current?.spawnEmote(cfg.byproductIcon);
     setContextTarget(null);
-    setToastMsg(`${cfg.byproductIcon} +1 ${cfg.byproductName}!`);
+    setToastMsg(
+      isMeatOnly
+        ? `🥩 Thu ${cfg.byproductName} — ${cfg.name} đã xuất chuồng & trống ô nuôi mới!`
+        : `${cfg.byproductIcon} +1 ${cfg.byproductName}!`
+    );
   };
 
   const handleSendToSlaughterhouse = async (barnIdx: number) => {
@@ -367,12 +1263,17 @@ export default function CoupleFarmShell() {
     const cfg = FARM_ANIMALS[slot.animalId as keyof typeof FARM_ANIMALS];
     const prod = FARM_PRODUCTS[cfg.slaughterProductId as keyof typeof FARM_PRODUCTS];
     const procSec = 'processSec' in prod && prod.processSec ? prod.processSec : 15;
-    const sMult = getSpeedMultiplier(myFarm.buildings, 'slaughterhouse');
+    const sMult = getSpeedMultiplier(myFarm.buildings, 'slaughterhouse') * (hasWindmill ? 0.85 : 1) * (hasBakery ? 0.9 : 1);
     const procMs = Math.max(4000, Math.round(procSec * 1000 * sMult));
     const ts = getNow();
+    const today = getTodayStr();
     await updateMyFarm((prev) => {
       const animals = [...prev.animals];
-      animals[barnIdx] = { id: barnIdx, animalId: null, raisedAt: 0, durationMs: 0, lastByproductAt: 0 };
+      animals[barnIdx] = { id: barnIdx, animalId: null, raisedAt: 0, durationMs: 0, lastByproductAt: 0, fed: true };
+      const dStats =
+        prev.dailyQuestStats?.date === today
+          ? prev.dailyQuestStats
+          : { date: today, harvestCount: 0, slaughterCount: 0, sellCount: 0, feedCount: 0 };
       return {
         ...prev,
         animals,
@@ -382,6 +1283,7 @@ export default function CoupleFarmShell() {
         ],
         exp: prev.exp + (cfg.exp || 30),
         questStats: { ...prev.questStats, slaughterCount: (prev.questStats?.slaughterCount || 0) + 1 },
+        dailyQuestStats: { ...dStats, slaughterCount: dStats.slaughterCount + 1 },
       };
     });
     canvasRef.current?.spawnEmote('🔪');
@@ -392,6 +1294,10 @@ export default function CoupleFarmShell() {
   const handleCookCombo = async (comboId: string) => {
     const combo = FARM_PRODUCTS[comboId as keyof typeof FARM_PRODUCTS];
     if (!combo || !('ingredients' in combo) || !combo.ingredients) return;
+    if ('minLevel' in combo && combo.minLevel && (myFarm.level || 0) < combo.minLevel) {
+      setToastMsg(`Cần Level ${combo.minLevel} để nấu ${combo.name}!`);
+      return;
+    }
     const maxSlots = getSlaughterSlotCount(myFarm.buildings?.slaughterhouse);
     if ((myFarm.slaughterQueue || []).length >= maxSlots) {
       setToastMsg(`Lò Mổ đang kín ${maxSlots} khay!`);
@@ -403,14 +1309,19 @@ export default function CoupleFarmShell() {
         return;
       }
     }
-    const sMult = getSpeedMultiplier(myFarm.buildings, 'slaughterhouse');
+    const sMult = getSpeedMultiplier(myFarm.buildings, 'slaughterhouse') * (hasWindmill ? 0.85 : 1) * (hasBakery ? 0.9 : 1);
     const procMs = Math.max(5000, Math.round((combo.processSec || 20) * 1000 * sMult));
     const ts = getNow();
+    const today = getTodayStr();
     await updateMyFarm((prev) => {
       const inv = { ...(prev.inventory || {}) };
       Object.entries(combo.ingredients!).forEach(([iid, q]) => {
         inv[iid] = Math.max(0, (inv[iid] || 0) - q);
       });
+      const dStats =
+        prev.dailyQuestStats?.date === today
+          ? prev.dailyQuestStats
+          : { date: today, harvestCount: 0, slaughterCount: 0, sellCount: 0, feedCount: 0 };
       return {
         ...prev,
         inventory: inv,
@@ -418,7 +1329,9 @@ export default function CoupleFarmShell() {
           ...(prev.slaughterQueue || []),
           { uid: makeUid('sq'), productId: combo.id, startedAt: ts, readyAt: ts + procMs },
         ],
+        exp: prev.exp + 42,
         questStats: { ...prev.questStats, slaughterCount: (prev.questStats?.slaughterCount || 0) + 1 },
+        dailyQuestStats: { ...dStats, slaughterCount: dStats.slaughterCount + 1 },
       };
     });
     setToastMsg(`🍳 Bắt đầu nấu ${combo.icon} ${combo.name}!`);
@@ -455,7 +1368,11 @@ export default function CoupleFarmShell() {
     }
     const ts = getNow();
     await updateMyFarm((prev) => {
-      const next: FarmState = { ...prev, diamonds: Math.max(0, (prev.diamonds ?? 1) - 1) };
+      const next: FarmState = {
+        ...prev,
+        diamonds: Math.max(0, (prev.diamonds ?? 1) - 1),
+        txHistory: appendTx(prev, '💎 Dùng Kim Cương hoàn tất nhanh', { gems: -1 }),
+      };
       if (kind === 'plot' && typeof idxOrUid === 'number') {
         const plots = [...prev.plots];
         const p = plots[idxOrUid];
@@ -481,35 +1398,150 @@ export default function CoupleFarmShell() {
     const cfg = BUILDING_CONFIGS[bKey];
     const curLv = myFarm.buildings?.[bKey] || 1;
     if (curLv >= cfg.maxLevel) return;
+    const now = getNow();
+    if (myFarm.upgradingBuilding && myFarm.upgradingBuilding.readyAt > now) {
+      setToastMsg('🚧 Đang có công trình nâng cấp dở! Hãy chờ xong hoặc dùng 1💎 hoàn tất nhanh.');
+      return;
+    }
     const cost = cfg.upgradeCosts[curLv];
     if (myFarm.gold < cost) {
       setToastMsg(`Cần ${cost}💰 để nâng cấp!`);
       return;
     }
+    const durMs = Math.max(45000, curLv * 60000);
     await updateMyFarm((prev) => ({
       ...prev,
       gold: prev.gold - cost,
-      exp: prev.exp + 90 * curLv,
-      buildings: { ...prev.buildings, [bKey]: curLv + 1 },
+      upgradingBuilding: {
+        buildingId: bKey,
+        targetLevel: curLv + 1,
+        startedAt: now,
+        readyAt: now + durMs,
+      },
+      txHistory: appendTx(prev, `🚧 Khởi công nâng ${cfg.name} lên Lv.${curLv + 1}`, { gold: -cost }),
     }));
-    confetti({ particleCount: 65, spread: 80, origin: { y: 0.6 } });
-    canvasRef.current?.spawnEmote('🏗️');
-    setToastMsg(`🏗️ Nâng ${cfg.name} lên Lv.${curLv + 1}!`);
+    setContextTarget(null);
+    setActivePanel(null);
+    canvasRef.current?.spawnEmote('🔨');
+    setToastMsg(`🚧 Bắt đầu nâng ${cfg.name} lên Lv.${curLv + 1} (⏱️ ${Math.round(durMs / 1000)}s)!`);
+  };
+
+  const handleBoostConstruction = async (
+    target: SceneInteractTarget & { type: 'construction' },
+    payWith: 'gold' | 'diamond'
+  ) => {
+    const now = getNow();
+    if (payWith === 'gold' && myFarm.gold < 15) {
+      setToastMsg('Cần 15💰 để đẩy nhanh tiến độ thi công!');
+      return;
+    }
+    if (payWith === 'diamond' && (myFarm.diamonds ?? 0) < 1) {
+      setToastMsg('Không đủ 1 💎 Kim Cương!');
+      return;
+    }
+    await updateMyFarm((prev) => {
+      const nextGold = payWith === 'gold' ? prev.gold - 15 : prev.gold;
+      const nextDiamonds = payWith === 'diamond' ? Math.max(0, (prev.diamonds ?? 1) - 1) : prev.diamonds;
+      let nextUpg = prev.upgradingBuilding || null;
+      let nextStructs = [...(prev.placedStructures || [])];
+
+      if (target.targetKind === 'building' && nextUpg) {
+        nextUpg = {
+          ...nextUpg,
+          readyAt: payWith === 'diamond' ? now - 500 : Math.max(now - 500, nextUpg.readyAt - 20000),
+        };
+      } else if (target.targetKind === 'structure' && target.uid) {
+        nextStructs = nextStructs.map((s) =>
+          s.uid === target.uid && s.buildReadyAt
+            ? {
+                ...s,
+                buildReadyAt: payWith === 'diamond' ? now - 500 : Math.max(now - 500, s.buildReadyAt - 20000),
+              }
+            : s
+        );
+      }
+      return {
+        ...prev,
+        gold: nextGold,
+        diamonds: nextDiamonds,
+        upgradingBuilding: nextUpg,
+        placedStructures: nextStructs,
+      };
+    });
+    if (payWith === 'diamond') setContextTarget(null);
+    canvasRef.current?.spawnEmote(payWith === 'diamond' ? '💎' : '🔨');
+    setToastMsg(payWith === 'diamond' ? '💎 Công trình đã xây xong ngay lập tức!' : '🔨 Đã đẩy nhanh tiến độ thêm 20 giây!');
+  };
+
+  const handleHireWorker = async (tier: 'farmer' | 'manager', autoCropId: string) => {
+    const wk = FARM_WORKERS[tier];
+    if (!wk) return;
+    if ((myFarm.level || 0) < wk.minLevel) {
+      setToastMsg(`Cần đạt Level ${wk.minLevel} để thuê ${wk.name}!`);
+      return;
+    }
+    if (myFarm.gold < wk.costGold) {
+      setToastMsg(`Cần ${wk.costGold}💰 để thuê ${wk.name}!`);
+      return;
+    }
+    const now = getNow();
+    await updateMyFarm((prev) => ({
+      ...prev,
+      gold: prev.gold - wk.costGold,
+      reputation: (prev.reputation || 0) + 12,
+      worker: {
+        tier,
+        name: wk.name,
+        autoCropId: autoCropId || 'sticky_rice',
+        autoReplant: true,
+        startedAt: now,
+        expiresAt: now + wk.durationSec * 1000,
+        harvestedCount: 0,
+        plantedCount: 0,
+      },
+      txHistory: appendTx(prev, `${wk.icon} Thuê ${wk.name} (${Math.round(wk.durationSec / 60)}p)`, {
+        gold: -wk.costGold,
+        rep: 12,
+      }),
+    }));
+    setActivePanel(null);
+    canvasRef.current?.spawnEmote(wk.icon);
+    setToastMsg(`${wk.icon} Đã thuê ${wk.name} tự động chăm vườn & thu hoạch!`);
+  };
+
+  const handleUpdateWorkerPlan = async (autoCropId: string, autoReplant: boolean) => {
+    if (!myFarm.worker) return;
+    await updateMyFarm((prev) => ({
+      ...prev,
+      worker: prev.worker ? { ...prev.worker, autoCropId, autoReplant } : null,
+    }));
+    setToastMsg(`📈 Đã cập nhật kế hoạch trồng: ${FARM_CROPS[autoCropId as keyof typeof FARM_CROPS]?.name || autoCropId}!`);
   };
 
   const handleBuyItem = async (itemId: string) => {
     const item = FARM_ITEMS[itemId as keyof typeof FARM_ITEMS];
-    if (!item || myFarm.gold < item.cost) {
+    if (!item) return;
+    if ((myFarm.level || 0) < (item.minLevel || 0)) {
+      setToastMsg(`Cần đạt Level ${item.minLevel} để mở khóa ${item.name}!`);
+      return;
+    }
+    if (myFarm.gold < item.cost) {
       setToastMsg('Không đủ tiền mua!');
       return;
     }
     await updateMyFarm((prev) =>
       itemId === 'guard_dog'
-        ? { ...prev, gold: prev.gold - item.cost, guardActive: true }
+        ? {
+            ...prev,
+            gold: prev.gold - item.cost,
+            guardActive: true,
+            txHistory: appendTx(prev, `🐕 Thuê ${item.name}`, { gold: -item.cost }),
+          }
         : {
             ...prev,
             gold: prev.gold - item.cost,
             items: { ...(prev.items || {}), [itemId]: (prev.items?.[itemId] || 0) + 1 },
+            txHistory: appendTx(prev, `🛒 Mua 1 ${item.name}`, { gold: -item.cost }),
           }
     );
     setToastMsg(`Đã mua ${item.icon} ${item.name}!`);
@@ -521,16 +1553,510 @@ export default function CoupleFarmShell() {
     if (sellQty <= 0) return;
     const info = getFarmGoodInfo(goodId);
     const isHot = (world.hotDemands || []).includes(goodId);
-    const totalGold = Math.round(info.sellPrice * (isHot ? 1.4 : 1)) * sellQty;
+    const isAnimalProd = info.kind === 'byproduct' || info.kind === 'meat' || info.kind === 'combo';
+    const rancherBonus = isAnimalProd && myFarm.specialty === 'rancher' ? 1.2 : 1;
+    const meatBonus =
+      info.kind === 'meat' || info.kind === 'combo'
+        ? getMeatPriceBonusMultiplier(myFarm.buildings?.slaughterhouse)
+        : 1;
+    const unitBase = Math.round(info.sellPrice * (isHot ? 1.4 : 1) * rancherBonus * meatBonus);
+    const prevQ = myFarm.qualityStock?.[goodId] || {};
+    const prevPrem = prevQ.premium || 0;
+    const prevFine = prevQ.fine || 0;
+    const premUsed = Math.min(sellQty, prevPrem);
+    const fineUsed = Math.min(sellQty - premUsed, prevFine);
+    const normUsed = Math.max(0, sellQty - premUsed - fineUsed);
+    const totalGold =
+      premUsed * Math.round(unitBase * 1.6) +
+      fineUsed * Math.round(unitBase * 1.25) +
+      normUsed * unitBase;
+
+    const gainRep = Math.max(1, sellQty);
+    const today = getTodayStr();
+    await updateMyFarm((prev) => {
+      const dStats =
+        prev.dailyQuestStats?.date === today
+          ? prev.dailyQuestStats
+          : { date: today, harvestCount: 0, slaughterCount: 0, sellCount: 0, feedCount: 0 };
+      const nextQStock = { ...(prev.qualityStock || {}) };
+      if (premUsed > 0 || fineUsed > 0) {
+        nextQStock[goodId] = {
+          premium: Math.max(0, prevPrem - premUsed),
+          fine: Math.max(0, prevFine - fineUsed),
+        };
+      }
+      return {
+        ...prev,
+        gold: prev.gold + totalGold,
+        reputation: (prev.reputation || 0) + gainRep,
+        inventory: { ...(prev.inventory || {}), [goodId]: Math.max(0, have - sellQty) },
+        qualityStock: nextQStock,
+        exp: prev.exp + 10 * sellQty,
+        questStats: { ...prev.questStats, sellCount: (prev.questStats?.sellCount || 0) + 1 },
+        dailyQuestStats: { ...dStats, sellCount: dStats.sellCount + 1 },
+        txHistory: appendTx(prev, `🏦 Bán ${sellQty} ${info.name} cho NPC`, { gold: totalGold, rep: gainRep }),
+      };
+    });
+    canvasRef.current?.spawnEmote(`+${totalGold}💰`);
+    setToastMsg(
+      `Bán +${totalGold}💰 & +${gainRep}⭐${premUsed > 0 ? ' (Có hàng Thượng Hạng +60%!)' : fineUsed > 0 ? ' (Có hàng Hảo Hạng +25%!)' : ''}!`
+    );
+  };
+
+  const handleSelectSpecialty = async (spec: PlayerSpecialty) => {
+    const spCfg = PLAYER_SPECIALTIES[spec];
     await updateMyFarm((prev) => ({
       ...prev,
-      gold: prev.gold + totalGold,
-      inventory: { ...(prev.inventory || {}), [goodId]: Math.max(0, have - sellQty) },
-      exp: prev.exp + 8 * sellQty,
-      questStats: { ...prev.questStats, sellCount: (prev.questStats?.sellCount || 0) + 1 },
+      specialty: spec,
+      txHistory: appendTx(prev, `🧭 Chọn chuyên môn: ${spCfg?.name || spec}`),
     }));
+    canvasRef.current?.spawnEmote(spCfg?.icon || '🧭');
+    setToastMsg(`🧭 Đã chuyển hướng: ${spCfg?.name || spec}!`);
+  };
+
+  const handleDeliverContract = async (uid: string) => {
+    const curContracts = worldRef.current.contracts || [];
+    const ct = curContracts.find((c) => c.uid === uid);
+    if (!ct || ct.status === 'completed') return;
+    for (const [gid, need] of Object.entries(ct.reqs || {})) {
+      if ((myFarm.inventory?.[gid] || 0) < Number(need || 0)) {
+        setToastMsg(`Thiếu ${getFarmGoodInfo(gid).name} để giao hợp đồng này!`);
+        return;
+      }
+    }
+    const mult =
+      (myFarm.specialty === 'merchant' ? 1.15 : 1) * (hasTruckDepot ? 1.12 : 1);
+    const rewardGold = Math.round(ct.rewardGold * mult);
+    const nextInv = { ...(myFarm.inventory || {}) };
+    Object.entries(ct.reqs || {}).forEach(([gid, need]) => {
+      nextInv[gid] = Math.max(0, (nextInv[gid] || 0) - Number(need || 0));
+    });
+    let nextContracts: TradeContract[] = curContracts.map((c) =>
+      c.uid === uid ? { ...c, status: 'completed', acceptedBy: myRole } : c
+    );
+    if (nextContracts.every((c) => c.status === 'completed')) {
+      nextContracts = generateTradeContracts(`${getTodayStr()}_${getNow()}`) as TradeContract[];
+    }
+    await patchWorld(
+      {
+        [myRole]: {
+          ...myFarm,
+          gold: myFarm.gold + rewardGold,
+          diamonds: (myFarm.diamonds ?? 0) + (ct.rewardDiamonds || 0),
+          reputation: (myFarm.reputation || 0) + (ct.rewardRep || 0),
+          exp: myFarm.exp + 40,
+          inventory: nextInv,
+          txHistory: appendTx(myFarm, `🚚 Giao hợp đồng: ${ct.title}`, {
+            gold: rewardGold,
+            gems: ct.rewardDiamonds,
+            rep: ct.rewardRep,
+          }),
+        },
+      },
+      { contracts: nextContracts }
+    );
+    confetti({ particleCount: 55, spread: 75 });
+    canvasRef.current?.spawnEmote('🚚💰');
+    setToastMsg(`🚚 Giao hàng thành công! +${rewardGold}💰 • +${ct.rewardRep}⭐!`);
+  };
+
+  const handleCreateAuction = async (goodId: string, qty: number, startPrice: number) => {
+    const have = myFarm.inventory?.[goodId] || 0;
+    const q = Math.max(1, Math.min(have, qty || 1));
+    if (!goodId || have < q) {
+      setToastMsg('Không đủ vật phẩm trong Kho để đấu giá!');
+      return;
+    }
+    const baseBid = Math.max(10, startPrice || 50);
+    const now = getNow();
+    const info = getFarmGoodInfo(goodId);
+    const nextListing: AuctionListing = {
+      uid: makeUid('auc'),
+      sellerRole: myRole,
+      itemKind: 'good',
+      itemId: goodId,
+      qty: q,
+      startPrice: baseBid,
+      currentBid: baseBid,
+      highestBidder: null,
+      endsAt: now + 120000,
+    };
+    await patchWorld(
+      {
+        [myRole]: {
+          ...myFarm,
+          inventory: { ...(myFarm.inventory || {}), [goodId]: have - q },
+          txHistory: appendTx(myFarm, `🔨 Mở đấu giá ${q} ${info.name} (khởi điểm ${baseBid}💰)`),
+        },
+      },
+      { auctions: [nextListing, ...(worldRef.current.auctions || [])].slice(0, 12) }
+    );
+    setToastMsg(`🔨 Đã mở đấu giá ${q} ${info.icon} ${info.name} (2 phút)!`);
+  };
+
+  const handleBidAuction = async (uid: string, bidGold: number) => {
+    const auctions = worldRef.current.auctions || [];
+    const auc = auctions.find((a) => a.uid === uid);
+    if (!auc || auc.settled || auc.endsAt <= getNow()) {
+      setToastMsg('Phiên đấu giá đã kết thúc!');
+      return;
+    }
+    if (auc.sellerRole === myRole) return;
+    if (myFarm.gold < bidGold) {
+      setToastMsg(`Cần ${bidGold}💰 để đặt giá!`);
+      return;
+    }
+    const nextFarms: Partial<Record<CoupleRole, FarmState>> = {
+      [myRole]: {
+        ...myFarm,
+        gold: myFarm.gold - bidGold,
+        txHistory: appendTx(myFarm, `🔨 Đặt giá ${bidGold}💰 đấu giá`, { gold: -bidGold }),
+      },
+    };
+    if (auc.highestBidder && auc.highestBidder !== myRole) {
+      const prevBidder = worldRef.current.farms[auc.highestBidder];
+      nextFarms[auc.highestBidder] = {
+        ...prevBidder,
+        gold: prevBidder.gold + auc.currentBid,
+      };
+    }
+    const nextAuctions = auctions.map((a) =>
+      a.uid === uid ? { ...a, currentBid: bidGold, highestBidder: myRole } : a
+    );
+    await patchWorld(nextFarms, { auctions: nextAuctions });
+    setToastMsg(`🔨 Bạn đang dẫn đầu với mức giá ${bidGold}💰!`);
+  };
+
+  // ========= QUẢN LÝ TRANG TRẠI (LV.10+), CHIẾN LƯỢC & 7 NHÀ THU MUA NPC =========
+  const handleHireStaff = async (cand: StaffCandidate) => {
+    if ((myFarm.level || 0) < FARM_MANAGEMENT_UNLOCK_LEVEL) {
+      setToastMsg(`FM-01: Cần đạt Level ${FARM_MANAGEMENT_UNLOCK_LEVEL} để mở khóa quản lý nhân sự!`);
+      return;
+    }
+    const cap = getStaffCapacity(myFarm.level, myFarm.officeLv || 1, myFarm.placedStructures, nowMs);
+    const curList = myFarm.staff || [];
+    const curFarmers = curList.filter((s) => s.role === 'farmer').length;
+    const curMgrs = curList.filter((s) => s.role === 'manager').length;
+    if (cand.role === 'farmer' && curFarmers >= cap.farmers) {
+      setToastMsg(`FM-02: Đã đủ ${cap.farmers} Nông dân tối đa! Hãy nâng cấp Văn Phòng hoặc lên cấp.`);
+      return;
+    }
+    if (cand.role === 'manager' && curMgrs >= cap.managers) {
+      setToastMsg(`FM-02: Tối đa ${cap.managers} Quản gia ở cấp hiện tại!`);
+      return;
+    }
+    if (myFarm.gold < cand.hireFee) {
+      setToastMsg(`Cần ${cand.hireFee}💰 phí tuyển dụng ${cand.name}!`);
+      return;
+    }
+    const newStaff = {
+      uid: makeUid('stf'),
+      name: cand.name,
+      avatarSprite: cand.avatarSprite,
+      role: cand.role,
+      skill: cand.skill,
+      level: 1,
+      exp: 0,
+      efficiency: cand.efficiency,
+      dailyWage: cand.dailyWage,
+      hiredAt: getNow(),
+      status: 'working' as const,
+      tasksCompleted: 0,
+    };
+    const nextPool = (worldRef.current.recruitPool || []).filter((c) => c.uid !== cand.uid);
+    await patchWorld(
+      {
+        [myRole]: {
+          ...myFarm,
+          gold: myFarm.gold - cand.hireFee,
+          staff: [...curList, newStaff],
+          txHistory: appendTx(myFarm, `👔 Tuyển dụng ${cand.role === 'manager' ? 'Quản gia' : 'Nông dân'} ${cand.name}`, {
+            gold: -cand.hireFee,
+          }),
+        },
+      },
+      {
+        recruitPool:
+          nextPool.length > 0
+            ? nextPool
+            : (generateRecruitCandidates(makeUid('rec'), myFarm.level || 10) as StaffCandidate[]),
+      }
+    );
+    canvasRef.current?.spawnEmote('👔');
+    setToastMsg(`🎉 Đã tuyển ${cand.name} (${cand.role === 'manager' ? 'Quản gia' : 'Nông dân'}) vào Văn phòng!`);
+  };
+
+  const handleFireStaff = async (uid: string) => {
+    const target = (myFarm.staff || []).find((s) => s.uid === uid);
+    if (!target) return;
+    await updateMyFarm((prev) => ({
+      ...prev,
+      staff: (prev.staff || []).filter((s) => s.uid !== uid),
+      txHistory: appendTx(prev, `👋 Cho nhân viên ${target.name} nghỉ việc`),
+    }));
+    setToastMsg(`Đã kết thúc hợp đồng với ${target.name}.`);
+  };
+
+  const handleRefreshCandidates = async () => {
+    const fresh = generateRecruitCandidates(makeUid('rec'), myFarm.level || 10) as StaffCandidate[];
+    await patchWorld({}, { recruitPool: fresh });
+    setToastMsg('🔄 Đã làm mới danh sách ứng viên tuyển dụng!');
+  };
+
+  const handleUpgradeOffice = async () => {
+    if ((myFarm.level || 0) < FARM_MANAGEMENT_UNLOCK_LEVEL) {
+      setToastMsg(`Mở khóa tại Level ${FARM_MANAGEMENT_UNLOCK_LEVEL}!`);
+      return;
+    }
+    const curLv = myFarm.officeLv || 1;
+    if (curLv >= 5) {
+      setToastMsg('Văn phòng Quản lý đã đạt cấp tối đa (Lv.5)!');
+      return;
+    }
+    const cost = 180 * curLv;
+    if (myFarm.gold < cost) {
+      setToastMsg(`Cần ${cost}💰 để nâng cấp Văn Phòng Quản Lý!`);
+      return;
+    }
+    await updateMyFarm((prev) => ({
+      ...prev,
+      gold: prev.gold - cost,
+      officeLv: curLv + 1,
+      reputation: (prev.reputation || 0) + 15,
+      txHistory: appendTx(prev, `🏛️ Nâng Văn Phòng Quản Lý lên Lv.${curLv + 1}`, { gold: -cost, rep: 15 }),
+    }));
+    setToastMsg(`🏛️ Đã nâng Văn Phòng Quản Lý lên Lv.${curLv + 1} (+1 Nông dân tối đa)!`);
+  };
+
+  const handleExpandMap = async () => {
+    const curTier = Math.max(0, Math.min(3, Math.floor(Number(myFarm.landTier || 0))));
+    const nextTier = LAND_EXPANSION_TIERS[curTier + 1];
+    if (!nextTier) {
+      setToastMsg('🗺️ Bản đồ đã mở rộng tới kích thước Đế Chế tối đa (26×26)!');
+      return;
+    }
+    if ((myFarm.level || 0) < nextTier.minLevel) {
+      setToastMsg(`Cần đạt Level ${nextTier.minLevel} để mở rộng ${nextTier.name}!`);
+      return;
+    }
+    if (myFarm.gold < nextTier.costGold) {
+      setToastMsg(`Cần ${nextTier.costGold}💰 để mở rộng ${nextTier.name}!`);
+      return;
+    }
+    if ((myFarm.diamonds ?? 0) < nextTier.costDiamonds) {
+      setToastMsg(`Cần ${nextTier.costDiamonds}💎 Kim Cương để mở rộng ${nextTier.name}!`);
+      return;
+    }
+    await updateMyFarm((prev) => ({
+      ...prev,
+      gold: prev.gold - nextTier.costGold,
+      diamonds: Math.max(0, (prev.diamonds ?? 0) - nextTier.costDiamonds),
+      landTier: nextTier.tier,
+      exp: prev.exp + 120,
+      reputation: (prev.reputation || 0) + 25,
+      txHistory: appendTx(prev, `🗺️ Mở rộng bản đồ: ${nextTier.name}`, {
+        gold: -nextTier.costGold,
+        gems: -nextTier.costDiamonds,
+        rep: 25,
+      }),
+    }));
+    confetti({ particleCount: 70, spread: 85 });
+    canvasRef.current?.spawnEmote('🗺️✨');
+    setToastMsg(`🎉 Mở rộng thành công ${nextTier.name}! (${nextTier.gridSize}×${nextTier.gridSize} & tăng giới hạn xây nhiều nhà!)`);
+  };
+
+  const handleBuyPlot = async () => {
+    const curOwned = getUnlockedPlotCount(
+      myFarm.buildings?.house,
+      myFarm.level,
+      myFarm.landTier || 0,
+      myFarm.extraPlotsBought || 0
+    );
+    const maxAllowed = getMaxPlotsByLand(myFarm.landTier || 0, myFarm.buildings?.house, myFarm.level);
+    if (curOwned >= maxAllowed) {
+      setToastMsg(`Đã mua đủ ${maxAllowed} ô đất của vùng hiện tại! Hãy Mở rộng Bản đồ để mua thêm.`);
+      return;
+    }
+    const cost = getNextPlotCost(curOwned);
+    if (myFarm.gold < cost) {
+      setToastMsg(`Cần ${cost}💰 để mua Ô Đất #${curOwned + 1}!`);
+      return;
+    }
+    await updateMyFarm((prev) => ({
+      ...prev,
+      gold: prev.gold - cost,
+      extraPlotsBought: (prev.extraPlotsBought || 0) + 1,
+      exp: prev.exp + 20,
+      txHistory: appendTx(prev, `🟫 Mua thêm Ô Đất Trồng #${curOwned + 1}`, { gold: -cost }),
+    }));
+    setActivePanel(null);
+    setContextTarget(null);
+    setToolMode({ kind: 'move_plot', plotIndex: curOwned });
+    canvasRef.current?.spawnEmote('🟫✨');
+    setToastMsg(`🟫 Đã mua Ô Đất #${curOwned + 1}! Chạm vào bãi cỏ trống để đặt vị trí ô đất.`);
+  };
+
+  const handleSelectBusinessModel = async (modelId: BusinessModelId) => {
+    if (myFarm.businessModel === modelId) return;
+    const cfg = BUSINESS_MODELS[modelId];
+    if (!cfg) return;
+    if (myFarm.gold < cfg.switchCost) {
+      setToastMsg(`Cần ${cfg.switchCost}💰 chi phí chuyển đổi sang ${cfg.name}!`);
+      return;
+    }
+    await updateMyFarm((prev) => ({
+      ...prev,
+      gold: prev.gold - cfg.switchCost,
+      businessModel: modelId,
+      txHistory: appendTx(prev, `📊 Chuyển sang ${cfg.name}`, { gold: -cfg.switchCost }),
+    }));
+    setToastMsg(`📊 Đã chọn ${cfg.name}!`);
+  };
+
+  const handleUpdateBusinessPlan = async (plan: BusinessPlan, mode: AutomationMode) => {
+    await updateMyFarm((prev) => ({
+      ...prev,
+      automationMode: mode,
+      businessPlan: plan,
+      managerReport: `📋 Đã cập nhật kế hoạch (${AUTOMATION_MODES[mode]?.name}).`,
+    }));
+    setToastMsg(`✅ Đã lưu Kế Hoạch & Chế Độ (${AUTOMATION_MODES[mode]?.name})!`);
+  };
+
+  const handleSellToBuyer = async (buyerId: string, goodId: string, qty: number) => {
+    const have = myFarm.inventory?.[goodId] || 0;
+    const sellQty = Math.min(have, Math.max(1, qty));
+    if (sellQty <= 0) return;
+    const buyer = NPC_BUYERS[buyerId as keyof typeof NPC_BUYERS] || NPC_BUYERS.mai;
+    const trust = myFarm.buyerTrust?.[buyer.id] || 0;
+    const prevQ = myFarm.qualityStock?.[goodId] || {};
+    const prevPrem = prevQ.premium || 0;
+    const prevFine = prevQ.fine || 0;
+    const premUsed = Math.min(sellQty, prevPrem);
+    const fineUsed = Math.min(sellQty - premUsed, prevFine);
+    const normUsed = Math.max(0, sellQty - premUsed - fineUsed);
+
+    const totalGold =
+      premUsed * calculateNpcBuyerPrice(goodId, buyer.id, 'premium', trust) +
+      fineUsed * calculateNpcBuyerPrice(goodId, buyer.id, 'fine', trust) +
+      normUsed * calculateNpcBuyerPrice(goodId, buyer.id, 'normal', trust);
+
+    const info = getFarmGoodInfo(goodId);
+    const gainTrust = sellQty * 2;
+    const today = getTodayStr();
+    await updateMyFarm((prev) => {
+      const nextQStock = { ...(prev.qualityStock || {}) };
+      if (premUsed > 0 || fineUsed > 0) {
+        nextQStock[goodId] = {
+          premium: Math.max(0, prevPrem - premUsed),
+          fine: Math.max(0, prevFine - fineUsed),
+        };
+      }
+      const dStats =
+        prev.dailyQuestStats?.date === today
+          ? prev.dailyQuestStats
+          : { date: today, harvestCount: 0, slaughterCount: 0, sellCount: 0, feedCount: 0 };
+      return {
+        ...prev,
+        gold: prev.gold + totalGold,
+        reputation: (prev.reputation || 0) + sellQty,
+        inventory: { ...(prev.inventory || {}), [goodId]: Math.max(0, have - sellQty) },
+        qualityStock: nextQStock,
+        buyerTrust: { ...(prev.buyerTrust || {}), [buyer.id]: trust + gainTrust },
+        exp: prev.exp + 12 * sellQty,
+        questStats: { ...prev.questStats, sellCount: (prev.questStats?.sellCount || 0) + 1 },
+        dailyQuestStats: { ...dStats, sellCount: dStats.sellCount + 1 },
+        txHistory: appendTx(prev, `${buyer.avatar} Giao ${sellQty} ${info.name} cho ${buyer.name}`, {
+          gold: totalGold,
+          rep: sellQty,
+        }),
+      };
+    });
     canvasRef.current?.spawnEmote(`+${totalGold}💰`);
-    setToastMsg(`Bán +${totalGold}💰!`);
+    setToastMsg(`${buyer.avatar} Đã bán ${sellQty} ${info.name} cho ${buyer.name} (+${totalGold}💰 • +${gainTrust} Uy tín)!`);
+  };
+
+  const handleAcceptSupplyContract = async (uid: string) => {
+    const list = worldRef.current.supplyContracts || [];
+    const sc = list.find((x) => x.uid === uid);
+    if (!sc || sc.status !== 'open') return;
+    const nextList: SupplyContract[] = list.map((x) =>
+      x.uid === uid ? { ...x, status: 'accepted', acceptedBy: myRole } : x
+    );
+    await patchWorld({}, { supplyContracts: nextList });
+    setToastMsg(`📜 Đã ký hợp đồng cung cấp cho ${sc.buyerName}!`);
+  };
+
+  const handleDeliverSupplyContract = async (uid: string) => {
+    const list = worldRef.current.supplyContracts || [];
+    const sc = list.find((x) => x.uid === uid);
+    if (!sc || sc.status === 'completed' || sc.status === 'cancelled' || sc.status === 'expired') return;
+    const now = getNow();
+    if (now > sc.expiresAt) {
+      const expiredList: SupplyContract[] = list.map((x) => (x.uid === uid ? { ...x, status: 'expired' } : x));
+      await patchWorld({}, { supplyContracts: expiredList });
+      setToastMsg('⌛ Hợp đồng đã quá hạn giao hàng!');
+      return;
+    }
+    const have = myFarm.inventory?.[sc.goodId] || 0;
+    const remainingNeed = Math.max(0, sc.qty - sc.deliveredQty);
+    const giveQty = Math.min(have, remainingNeed);
+    if (giveQty <= 0) {
+      setToastMsg(`Trong kho chưa có ${getFarmGoodInfo(sc.goodId).name} để đóng góp vào hợp đồng!`);
+      return;
+    }
+    const nextDelivered = sc.deliveredQty + giveQty;
+    const isCompleted = nextDelivered >= sc.qty;
+    const payGold = giveQty * sc.priceEach + (isCompleted ? sc.bonusGold : 0);
+    const repGain = giveQty + (isCompleted ? 15 : 0);
+    let nextList: SupplyContract[] = list.map((x) =>
+      x.uid === uid
+        ? {
+            ...x,
+            deliveredQty: nextDelivered,
+            status: isCompleted ? 'completed' : 'in_progress',
+            acceptedBy: myRole,
+          }
+        : x
+    );
+    if (nextList.every((x) => x.status === 'completed' || x.status === 'expired' || x.status === 'cancelled')) {
+      nextList = generateSupplyContracts(`${getTodayStr()}_${now}`, now) as SupplyContract[];
+    }
+
+    const curTrust = myFarm.buyerTrust?.[sc.buyerId] || 0;
+    await patchWorld(
+      {
+        [myRole]: {
+          ...myFarm,
+          gold: myFarm.gold + payGold,
+          reputation: (myFarm.reputation || 0) + repGain,
+          exp: myFarm.exp + giveQty * 14 + (isCompleted ? 50 : 0),
+          inventory: { ...(myFarm.inventory || {}), [sc.goodId]: Math.max(0, have - giveQty) },
+          buyerTrust: { ...(myFarm.buyerTrust || {}), [sc.buyerId]: curTrust + giveQty * 3 + (isCompleted ? 10 : 0) },
+          txHistory: appendTx(
+            myFarm,
+            `${isCompleted ? '✅ Hoàn tất' : '📦 Góp'} HĐ ${sc.buyerName} (${giveQty} ${getFarmGoodInfo(sc.goodId).name})`,
+            { gold: payGold, rep: repGain }
+          ),
+        },
+      },
+      { supplyContracts: nextList }
+    );
+    if (isCompleted) confetti({ particleCount: 55, spread: 75 });
+    setToastMsg(
+      isCompleted
+        ? `🎉 Hoàn tất hợp đồng ${sc.buyerName}! +${payGold}💰 (gồm +${sc.bonusGold}💰 thưởng đúng hạn)!`
+        : `📦 Đã khóa & giao ${giveQty}/${remainingNeed} vào hợp đồng (${nextDelivered}/${sc.qty}) +${payGold}💰!`
+    );
+  };
+
+  const handleCancelSupplyContract = async (uid: string) => {
+    const list = worldRef.current.supplyContracts || [];
+    const nextList: SupplyContract[] = list.map((x) =>
+      x.uid === uid ? { ...x, status: 'cancelled' } : x
+    );
+    await patchWorld({}, { supplyContracts: nextList });
+    setToastMsg('Đã hủy hợp đồng cung cấp.');
   };
 
   const handleListCoupleMarket = async (goodId: string, qty: number, priceEach: number) => {
@@ -540,7 +2066,12 @@ export default function CoupleFarmShell() {
       setToastMsg('Không đủ hàng trong Kho!');
       return;
     }
-    const nextMy = { ...myFarm, inventory: { ...(myFarm.inventory || {}), [goodId]: have - q } };
+    const info = getFarmGoodInfo(goodId);
+    const nextMy = {
+      ...myFarm,
+      inventory: { ...(myFarm.inventory || {}), [goodId]: have - q },
+      txHistory: appendTx(myFarm, `📤 Đăng bán ${q} ${info.name} lên Chợ`),
+    };
     const nextListings: MarketListing[] = [
       {
         uid: makeUid('mk'),
@@ -553,58 +2084,116 @@ export default function CoupleFarmShell() {
       ...(worldRef.current.marketListings || []),
     ].slice(0, 20);
     await patchWorld({ [myRole]: nextMy }, { marketListings: nextListings });
-    setToastMsg('📤 Đã bày hàng lên Chợ Đôi Ta!');
+    setToastMsg(`📤 Đã bày ${q} ${info.icon} lên Chợ (phí giao dịch ${Math.round(MARKET_FEE_RATE * 100)}%)!`);
   };
 
   const handleBuyCoupleMarket = async (listing: MarketListing) => {
-    const cost = listing.qty * listing.priceEach;
+    const grossCost = listing.qty * listing.priceEach;
     const nextListings = (worldRef.current.marketListings || []).filter((l) => l.uid !== listing.uid);
+    const info = getFarmGoodInfo(listing.goodId);
+
     if (listing.sellerRole === myRole) {
+      if (usedStorage + listing.qty > maxStorage) {
+        setToastMsg(`📦 Kho đầy (${usedStorage}/${maxStorage}), chưa thu hồi được!`);
+        return;
+      }
       const nextMy = {
         ...myFarm,
         inventory: { ...(myFarm.inventory || {}), [listing.goodId]: (myFarm.inventory?.[listing.goodId] || 0) + listing.qty },
+        txHistory: appendTx(myFarm, `↩️ Thu hồi ${listing.qty} ${info.name}`),
       };
       await patchWorld({ [myRole]: nextMy }, { marketListings: nextListings });
       return;
     }
-    if (myFarm.gold < cost) {
-      setToastMsg(`Thiếu ${cost}💰!`);
+
+    if (myFarm.gold < grossCost) {
+      setToastMsg(`Thiếu ${grossCost}💰!`);
       return;
     }
+    if (usedStorage + listing.qty > maxStorage) {
+      setToastMsg(`📦 Kho của bạn đầy (${usedStorage}/${maxStorage}), hãy bán bớt hàng trước!`);
+      return;
+    }
+
+    // Áp dụng Phí Giao Dịch (Thương nhân miễn 0%, bình thường 5%) theo GDD Phần IX.4 & Phần 7
     const seller = worldRef.current.farms[listing.sellerRole];
+    const fee =
+      seller.specialty === 'merchant' ? 0 : Math.max(1, Math.round(grossCost * MARKET_FEE_RATE));
+    const sellerNetGold = Math.max(1, grossCost - fee);
+    const today = getTodayStr();
+    const sDaily =
+      seller.dailyQuestStats?.date === today
+        ? seller.dailyQuestStats
+        : { date: today, harvestCount: 0, slaughterCount: 0, sellCount: 0, feedCount: 0 };
+
     await patchWorld(
       {
         [myRole]: {
           ...myFarm,
-          gold: myFarm.gold - cost,
+          gold: myFarm.gold - grossCost,
+          reputation: (myFarm.reputation || 0) + 4,
           inventory: { ...(myFarm.inventory || {}), [listing.goodId]: (myFarm.inventory?.[listing.goodId] || 0) + listing.qty },
+          txHistory: appendTx(myFarm, `🤝 Mua ${listing.qty} ${info.name} từ ${partnerName}`, { gold: -grossCost, rep: 4 }),
         },
         [listing.sellerRole]: {
           ...seller,
-          gold: seller.gold + cost,
+          gold: seller.gold + sellerNetGold,
+          reputation: (seller.reputation || 0) + 6,
           questStats: { ...seller.questStats, sellCount: (seller.questStats?.sellCount || 0) + 1 },
+          dailyQuestStats: { ...sDaily, sellCount: sDaily.sellCount + 1 },
+          txHistory: appendTx(seller, `💰 ${myName} mua ${listing.qty} ${info.name} (-${fee}💰 phí 5%)`, {
+            gold: sellerNetGold,
+            rep: 6,
+          }),
         },
       },
       { marketListings: nextListings }
     );
-    setToastMsg(`🤝 Đã mua từ ${partnerName} (-${cost}💰)!`);
+    setToastMsg(`🤝 Đã mua từ ${partnerName} (-${grossCost}💰 • Phí sàn ${fee}💰 • +4⭐)!`);
   };
 
-  const handleClaimQuest = async (questId: string) => {
-    const q = FARM_QUESTS.find((x) => x.id === questId);
+  // ========= NHIỆM VỤ CHÍNH & HẰNG NGÀY =========
+  const handleClaimQuest = async (questId: string, isDaily = false) => {
+    const q = (isDaily ? DAILY_FARM_QUESTS : MAIN_STORY_QUESTS).find((x) => x.id === questId);
     if (!q) return;
-    const cur = myFarm.questStats?.[q.metric as keyof typeof myFarm.questStats] || 0;
-    const claimed = myFarm.claimedQuests?.[q.id] || 0;
-    if (cur < (claimed + 1) * q.target) return;
-    await updateMyFarm((prev) => ({
-      ...prev,
-      gold: prev.gold + q.rewardGold,
-      exp: prev.exp + 50,
-      items: { ...(prev.items || {}), [q.rewardItem.id]: (prev.items?.[q.rewardItem.id] || 0) + q.rewardItem.qty },
-      claimedQuests: { ...(prev.claimedQuests || {}), [q.id]: claimed + 1 },
-    }));
-    confetti({ particleCount: 50, spread: 70 });
-    setToastMsg(`🎁 Nhận ${q.rewardLabel}!`);
+    if (isDaily) {
+      if (myFarm.claimedDailyQuests?.[q.id]) return;
+      const cur = Number((myFarm.dailyQuestStats as Record<string, unknown> | undefined)?.[q.metric] || 0);
+      if (cur < q.target) return;
+    } else {
+      if (myFarm.claimedQuests?.[q.id]) return;
+      const cur = myFarm.questStats?.[q.metric as keyof typeof myFarm.questStats] || 0;
+      if (cur < q.target) return;
+    }
+
+    await updateMyFarm((prev) => {
+      const items = { ...(prev.items || {}) };
+      let guardActive = prev.guardActive;
+      if (q.rewardItem) {
+        if (q.rewardItem.id === 'guard_dog') guardActive = true;
+        else items[q.rewardItem.id] = (items[q.rewardItem.id] || 0) + q.rewardItem.qty;
+      }
+      items.firework_paper = (items.firework_paper || 0) + 1;
+      items.firework_powder = (items.firework_powder || 0) + 1;
+      return {
+        ...prev,
+        gold: prev.gold + q.rewardGold,
+        exp: prev.exp + (q.rewardExp || 50),
+        diamonds: (prev.diamonds ?? 0) + (q.rewardDiamonds || 0),
+        reputation: (prev.reputation || 0) + (q.rewardRep || 0),
+        guardActive,
+        items,
+        claimedQuests: isDaily ? prev.claimedQuests : { ...(prev.claimedQuests || {}), [q.id]: 1 },
+        claimedDailyQuests: isDaily ? { ...(prev.claimedDailyQuests || {}), [q.id]: true } : prev.claimedDailyQuests,
+        txHistory: appendTx(prev, `📜 Hoàn thành: ${q.title}`, {
+          gold: q.rewardGold,
+          gems: q.rewardDiamonds,
+          rep: q.rewardRep,
+        }),
+      };
+    });
+    confetti({ particleCount: 55, spread: 75 });
+    setToastMsg(`🎁 Nhận thưởng: ${q.rewardLabel}!`);
   };
 
   const handleClaimAchievement = async (achId: string) => {
@@ -616,13 +2205,24 @@ export default function CoupleFarmShell() {
       ...prev,
       gold: prev.gold + ach.rewardGold,
       diamonds: (prev.diamonds ?? 0) + ach.rewardDiamonds,
+      reputation: (prev.reputation || 0) + (ach.rewardRep || 0),
       claimedQuests: { ...(prev.claimedQuests || {}), [achId]: 1 },
+      txHistory: appendTx(prev, `🏆 Thành tựu: ${ach.title}`, {
+        gold: ach.rewardGold,
+        gems: ach.rewardDiamonds,
+        rep: ach.rewardRep,
+      }),
     }));
     confetti({ particleCount: 60, spread: 80 });
-    setToastMsg(`🏆 Nhận +${ach.rewardDiamonds}💎 & +${ach.rewardGold}💰!`);
+    setToastMsg(`🏆 Nhận +${ach.rewardDiamonds}💎 +${ach.rewardGold}💰 +${ach.rewardRep}⭐!`);
   };
 
+  // ========= ĐỘT NHẬP & PHÒNG THỦ CÓ KIỂM SOÁT (GDD PHẦN XI) =========
   const handleActivateInvisibility = async () => {
+    if ((myFarm.level || 0) < MIN_PVP_LEVEL) {
+      setToastMsg(`🛡️ Tân thủ dưới Level ${MIN_PVP_LEVEL} chưa mở PvP Đột Nhập! Hãy lên Lv.${MIN_PVP_LEVEL} trước nhé.`);
+      return;
+    }
     if (isStealthActive) {
       setIsVisiting(true);
       return;
@@ -644,34 +2244,95 @@ export default function CoupleFarmShell() {
   const handleStealFromPartner = async (targetType: 'plot' | 'animal' | 'slaughterhouse', idx: number) => {
     const targetFarm = worldRef.current.farms[partnerRole];
     const now = getNow();
+    const today = getTodayStr();
+
+    // Luật bảo hộ tân thủ & giới hạn PvP (GDD Phần XI.2 & XI.5)
+    if ((myFarm.level || 0) < MIN_PVP_LEVEL) {
+      setToastMsg(`🛡️ Bạn cần đạt tối thiểu Level ${MIN_PVP_LEVEL} mới được phép đột nhập!`);
+      return;
+    }
+    if ((targetFarm.level || 0) < MIN_PVP_LEVEL) {
+      setToastMsg(`🛡️ Nhà ${partnerName} đang ở Cấp ${targetFarm.level || 0} (Bùa Bảo Hộ Tân Thủ), chưa thể bị trộm!`);
+      return;
+    }
+    if ((targetFarm.protectedUntil || 0) > now) {
+      const rem = Math.ceil(((targetFarm.protectedUntil || 0) - now) / 1000);
+      setToastMsg(`🛡️ Nhà ${partnerName} đang có Khiên Bảo Vệ sau đột nhập (${rem}s nữa mới đột nhập lại được)!`);
+      return;
+    }
+    const raidsToday = myFarm.dailyRaidDate === today ? (myFarm.dailyRaidCount || 0) : 0;
+    if (raidsToday >= DAILY_MAX_RAIDS) {
+      setToastMsg(`⚖️ Bạn đã hết lượt đột nhập hôm nay (${DAILY_MAX_RAIDS}/${DAILY_MAX_RAIDS} lần)!`);
+      return;
+    }
+
     const hasCloak = (myFarm.invisUntil || 0) > now;
+    const hasMeatDecoy = (myFarm.items?.meat_decoy || 0) > 0;
+    let usedMeatDecoy = false;
+
     if (!hasCloak && targetFarm.guardActive) {
-      const pen = Math.min(myFarm.gold, 35);
+      if (hasMeatDecoy) {
+        usedMeatDecoy = true;
+      } else {
+        const pen = Math.min(myFarm.gold, 35);
+        await patchWorld(
+          {
+            [myRole]: { ...myFarm, gold: myFarm.gold - pen, dailyRaidCount: raidsToday + 1, dailyRaidDate: today },
+            [partnerRole]: { ...targetFarm, gold: targetFarm.gold + pen, guardActive: false, repelledCount: (targetFarm.repelledCount || 0) + 1 },
+          },
+          {
+            raidLogs: [
+              { uid: makeUid('rd'), actorRole: myRole, targetRole: partnerRole, message: `🐕 Chó canh nhà ${partnerName} bắt được ${myName} trộm tay không (+${pen}💰)!`, timestamp: now },
+              ...(worldRef.current.raidLogs || []),
+            ].slice(0, 20),
+          }
+        );
+        setContextTarget(null);
+        setToastMsg(`🐕 Bị Chó canh phát hiện, phạt ${pen}💰!`);
+        return;
+      }
+    }
+
+    if (!hasCloak && (targetFarm.items?.mud_trap || 0) > 0) {
+      const pen = Math.min(myFarm.gold, 25);
       await patchWorld(
         {
-          [myRole]: { ...myFarm, gold: myFarm.gold - pen },
-          [partnerRole]: { ...targetFarm, gold: targetFarm.gold + pen, guardActive: false, repelledCount: (targetFarm.repelledCount || 0) + 1 },
+          [myRole]: { ...myFarm, gold: myFarm.gold - pen, dailyRaidCount: raidsToday + 1, dailyRaidDate: today },
+          [partnerRole]: {
+            ...targetFarm,
+            gold: targetFarm.gold + pen,
+            items: { ...(targetFarm.items || {}), mud_trap: Math.max(0, (targetFarm.items?.mud_trap || 0) - 1) },
+            repelledCount: (targetFarm.repelledCount || 0) + 1,
+          },
         },
         {
           raidLogs: [
-            { uid: makeUid('rd'), actorRole: myRole, targetRole: partnerRole, message: `🐕 Chó canh nhà ${partnerName} bắt được ${myName} trộm tay không (+${pen}💰)!`, timestamp: now },
+            { uid: makeUid('rd'), actorRole: myRole, targetRole: partnerRole, message: `🔔 ${myName} giẫm Bẫy bùn + Chuông báo nhà ${partnerName} (-${pen}💰)!`, timestamp: now },
             ...(worldRef.current.raidLogs || []),
           ].slice(0, 20),
         }
       );
       setContextTarget(null);
-      setToastMsg(`🐕 Bị Chó canh phát hiện, phạt ${pen}💰!`);
+      setToastMsg(`🔔 Dính Bẫy bùn & Chuông báo động! Phạt ${pen}💰!`);
+      return;
+    }
+
+    if (usedStorage + 1 > maxStorage) {
+      setToastMsg(`📦 Kho của bạn đã đầy (${usedStorage}/${maxStorage})!`);
       return;
     }
 
     let stolenId: string | null = null;
-    const nextTarget: FarmState = { ...targetFarm };
+    const nextTarget: FarmState = {
+      ...targetFarm,
+      protectedUntil: now + RAID_PROTECTION_MS, // Kích hoạt khiên bảo vệ 90s cho nạn nhân!
+    };
     if (targetType === 'plot') {
       const p = targetFarm.plots?.[idx];
       if (!p?.cropId || !getPlotProgress(p, now).ready) return;
       stolenId = p.cropId;
       const plots = [...targetFarm.plots];
-      plots[idx] = { id: idx, cropId: null, plantedAt: 0, durationMs: 0 };
+      plots[idx] = { ...plots[idx], id: idx, cropId: null, plantedAt: 0, durationMs: 0 };
       nextTarget.plots = plots;
     } else if (targetType === 'animal') {
       const a = targetFarm.animals?.[idx];
@@ -682,12 +2343,12 @@ export default function CoupleFarmShell() {
       if (prog.byproductReady) {
         stolenId = cfg.byproductId;
         const animals = [...targetFarm.animals];
-        animals[idx] = { ...a, lastByproductAt: now };
+        animals[idx] = { ...a, lastByproductAt: now, fed: false };
         nextTarget.animals = animals;
       } else {
         stolenId = cfg.slaughterProductId;
         const animals = [...targetFarm.animals];
-        animals[idx] = { id: idx, animalId: null, raisedAt: 0, durationMs: 0, lastByproductAt: 0 };
+        animals[idx] = { id: idx, animalId: null, raisedAt: 0, durationMs: 0, lastByproductAt: 0, fed: true };
         nextTarget.animals = animals;
       }
     } else if (targetType === 'slaughterhouse') {
@@ -702,16 +2363,28 @@ export default function CoupleFarmShell() {
       {
         [myRole]: {
           ...myFarm,
-          gold: myFarm.gold + 20,
+          gold: myFarm.gold + 25,
           exp: myFarm.exp + 45,
+          dailyRaidCount: raidsToday + 1,
+          dailyRaidDate: today,
+          items: usedMeatDecoy
+            ? { ...(myFarm.items || {}), meat_decoy: Math.max(0, (myFarm.items?.meat_decoy || 0) - 1) }
+            : myFarm.items,
           inventory: { ...(myFarm.inventory || {}), [stolenId]: (myFarm.inventory?.[stolenId] || 0) + 1 },
           questStats: { ...myFarm.questStats, raidCount: (myFarm.questStats?.raidCount || 0) + 1 },
+          txHistory: appendTx(myFarm, `🥷 Chôm 1 ${info.name} từ ${partnerName}`, { gold: 25 }),
         },
         [partnerRole]: nextTarget,
       },
       {
         raidLogs: [
-          { uid: makeUid('rd'), actorRole: myRole, targetRole: partnerRole, message: `${hasCloak ? '🫥' : '🥷'} ${myName} vừa chôm 1 ${info.icon} ${info.name} của ${partnerName}!`, timestamp: now },
+          {
+            uid: makeUid('rd'),
+            actorRole: myRole,
+            targetRole: partnerRole,
+            message: `${hasCloak ? '🫥' : usedMeatDecoy ? '🍖' : '🥷'} ${myName} vừa chôm 1 ${info.icon} ${info.name} của ${partnerName} (Bật bảo vệ 90s)!`,
+            timestamp: now,
+          },
           ...(worldRef.current.raidLogs || []),
         ].slice(0, 20),
       }
@@ -719,7 +2392,7 @@ export default function CoupleFarmShell() {
     setContextTarget(null);
     confetti({ particleCount: 55, spread: 70 });
     canvasRef.current?.spawnEmote('🥷');
-    setToastMsg(`🥷 Chôm thành công 1 ${info.icon} ${info.name} (+20💰)!`);
+    setToastMsg(`🥷 Chôm thành công 1 ${info.icon} ${info.name} (+25💰)!`);
   };
 
   const handleRemoveDecoration = async (uid: string) => {
@@ -735,13 +2408,715 @@ export default function CoupleFarmShell() {
     setToastMsg(`Đã dỡ đồ trang trí (+${refund}💰)!`);
   };
 
+  const handleResetToLevel0 = async () => {
+    const fresh = createDefaultFarm(myRole) as FarmState;
+    setWorld((prev) => ({
+      ...prev,
+      farms: { ...prev.farms, [myRole]: fresh },
+      lastUpdated: getNow(),
+    }));
+    await syncPushGameSubnode(FARM_GAME_ID, `farms/${myRole}`, fresh);
+    setActivePanel(null);
+    setContextTarget(null);
+    setToastMsg('🆕 Đã khởi tạo lại Nông Trại từ Level 0 (150💰, 5💎, 0⭐)!');
+  };
+
+  // ========= XÂY DỰNG / DỠ CÔNG TRÌNH & ĐÁM CƯỚI & TẾT PHÁO HOA =========
+  const handleRemoveStructure = async (uid: string) => {
+    const target = (myFarm.placedStructures || []).find((s) => s.uid === uid);
+    if (!target) return;
+    const cfg = FARM_STRUCTURES[target.structureId as keyof typeof FARM_STRUCTURES];
+    const refund = Math.round((cfg?.costGold || 30) * 0.5);
+    await updateMyFarm((prev) => ({
+      ...prev,
+      gold: prev.gold + refund,
+      placedStructures: (prev.placedStructures || []).filter((s) => s.uid !== uid),
+      txHistory: appendTx(prev, `🗑️ Dỡ ${cfg?.name || target.structureId} (+${refund}💰)`, { gold: refund }),
+    }));
+    setContextTarget(null);
+    setToastMsg(`🗑️ Đã dỡ ${cfg?.name || 'công trình'} (+${refund}💰)!`);
+  };
+
+  const handleContributeWedding = async (gems: number) => {
+    if (gems <= 0) return;
+    const w = worldRef.current.wedding || {
+      fundDiamonds: 0,
+      goalDiamonds: WEDDING_GOAL_DIAMONDS,
+      boyContributed: 0,
+      girlContributed: 0,
+      married: false,
+      marriedAt: 0,
+    };
+    if (w.married) {
+      setToastMsg('💍 Hai bạn đã Thành Thân rồi!');
+      return;
+    }
+    const goal = w.goalDiamonds || WEDDING_GOAL_DIAMONDS;
+    const curFund = w.fundDiamonds || 0;
+    const remain = Math.max(0, goal - curFund);
+    if (remain <= 0) {
+      setToastMsg('💍 Quỹ Nhẫn Cưới đã đủ! Hãy bấm Tổ Chức Đám Cưới ngay!');
+      return;
+    }
+    const add = Math.min(gems, remain);
+    if ((myFarm.diamonds ?? 0) < add) {
+      setToastMsg(`Bạn không đủ ${add}💎 để góp Quỹ Nhẫn Cưới!`);
+      return;
+    }
+    const nextFund = curFund + add;
+    await patchWorld(
+      {
+        [myRole]: {
+          ...myFarm,
+          diamonds: Math.max(0, (myFarm.diamonds ?? 0) - add),
+          reputation: (myFarm.reputation || 0) + add * 6,
+          txHistory: appendTx(myFarm, `💍 Góp ${add}💎 vào Quỹ Nhẫn Cưới`, { gems: -add, rep: add * 6 }),
+        },
+      },
+      {
+        wedding: {
+          ...w,
+          fundDiamonds: nextFund,
+          goalDiamonds: goal,
+          boyContributed: (w.boyContributed || 0) + (myRole === 'boy' ? add : 0),
+          girlContributed: (w.girlContributed || 0) + (myRole === 'girl' ? add : 0),
+        },
+      }
+    );
+    canvasRef.current?.spawnEmote('💍');
+    setToastMsg(`💍 Đã góp ${add}💎 (${nextFund}/${goal}💎)! +${add * 6}⭐ Danh tiếng`);
+  };
+
+  const handleHoldWedding = async () => {
+    const w = worldRef.current.wedding || {
+      fundDiamonds: 0,
+      goalDiamonds: WEDDING_GOAL_DIAMONDS,
+      boyContributed: 0,
+      girlContributed: 0,
+      married: false,
+      marriedAt: 0,
+    };
+    const goal = w.goalDiamonds || WEDDING_GOAL_DIAMONDS;
+    if (w.married) return;
+    if ((w.fundDiamonds || 0) < goal) {
+      setToastMsg(`Cần đủ ${goal}💎 trong Quỹ Nhẫn Cưới để Thành Thân!`);
+      return;
+    }
+    const partnerFarm = worldRef.current.farms[partnerRole];
+    const myGate = (myFarm.placedStructures || []).find((s) => s.structureId === 'love_gate');
+    const partnerGate = (partnerFarm.placedStructures || []).find((s) => s.structureId === 'love_gate');
+    const altarGx = myGate?.gx ?? 10;
+    const altarGy = myGate?.gy ?? 5;
+
+    const nextMyStructures = myGate
+      ? myFarm.placedStructures || []
+      : [...(myFarm.placedStructures || []), { uid: makeUid('st_gate'), structureId: 'love_gate', gx: 10, gy: 5 }];
+    const nextPartnerStructures = partnerGate
+      ? partnerFarm.placedStructures || []
+      : [...(partnerFarm.placedStructures || []), { uid: makeUid('st_gate'), structureId: 'love_gate', gx: 10, gy: 5 }];
+
+    await patchWorld(
+      {
+        [myRole]: {
+          ...myFarm,
+          gold: myFarm.gold + 500,
+          reputation: (myFarm.reputation || 0) + 100,
+          placedStructures: nextMyStructures,
+          txHistory: appendTx(myFarm, `💒 Thành Thân cùng ${partnerName}!`, { gold: 500, rep: 100 }),
+        },
+        [partnerRole]: {
+          ...partnerFarm,
+          gold: partnerFarm.gold + 500,
+          reputation: (partnerFarm.reputation || 0) + 100,
+          placedStructures: nextPartnerStructures,
+          txHistory: appendTx(partnerFarm, `💒 Thành Thân cùng ${myName}!`, { gold: 500, rep: 100 }),
+        },
+      },
+      {
+        wedding: {
+          ...w,
+          married: true,
+          marriedAt: getNow(),
+        },
+      }
+    );
+    setActivePanel(null);
+    setContextTarget(null);
+    setIsVisiting(false);
+    setTetMode(true);
+    confetti({ particleCount: 110, spread: 105, origin: { y: 0.5 } });
+    playTetFireworkSound();
+    canvasRef.current?.startWeddingCeremony(altarGx, altarGy);
+    setToastMsg(`💒 Chúc Mừng Thành Thân! ${myName} & ${partnerName} đang lên Lễ Đường (+500💰 & +100⭐)!`);
+  };
+
+  const handleReplayWedding = () => {
+    setActivePanel(null);
+    setContextTarget(null);
+    setIsVisiting(false);
+    confetti({ particleCount: 75, spread: 90, origin: { y: 0.5 } });
+    playTetFireworkSound();
+    canvasRef.current?.startWeddingCeremony();
+    setToastMsg(`💒 ${myName} & ${partnerName} đang tiến bước trên Thảm Đỏ Lễ Đường!`);
+  };
+
+  const handleToggleTet = () => {
+    setTetMode((prev) => {
+      const next = !prev;
+      if (next) {
+        canvasRef.current?.launchFireworks(4);
+        playTetFireworkSound();
+        setToastMsg('🧧 Đã bật Chế Độ Ngày Tết! Bấm 🎆 Bắn Pháo để khai xuân nhé!');
+      } else {
+        setToastMsg('🌿 Đã tắt chế độ Ngày Tết.');
+      }
+      return next;
+    });
+  };
+
+  const handleFireTetFireworks = async () => {
+    canvasRef.current?.launchFireworks(6);
+    playTetFireworkSound();
+    confetti({ particleCount: 50, spread: 85, origin: { y: 0.45 } });
+    const today = getTodayStr();
+    try {
+      const lastGift = localStorage.getItem('couple_farm_tet_gift_date');
+      if (lastGift !== today) {
+        localStorage.setItem('couple_farm_tet_gift_date', today);
+        await updateMyFarm((prev) => ({
+          ...prev,
+          gold: prev.gold + 35,
+          diamonds: (prev.diamonds ?? 0) + 1,
+          txHistory: appendTx(prev, '🧧 Lì Xì Khai Xuân Ngày Tết', { gold: 35, gems: 1 }),
+        }));
+        setToastMsg('🎆 Pháo hoa rực rỡ! Nhận Lì Xì Tết đầu ngày +35💰 & +1💎!');
+        return;
+      }
+    } catch {}
+    setToastMsg('🎆 Bắn pháo hoa Ngày Tết rộn ràng quá!');
+  };
+
+  // ========= CO-OP NỒI BÁNH CHƯNG, XƯỞNG PHÁO & CHĂM HỘ =========
+  const handleContributeBanhChung = async (slot: 'rice' | 'bean' | 'scallion' | 'meat' | 'meat_gold') => {
+    const pot = worldRef.current.coopBanhChung || {
+      status: 'idle' as const,
+      riceUnits: 0,
+      beanUnits: 0,
+      scallionUnits: 0,
+      meatUnits: 0,
+      startedAt: 0,
+      readyAt: 0,
+      stokes: 0,
+      lastStokedBy: null,
+      lastStokedAt: 0,
+      claimedBoy: false,
+      claimedGirl: false,
+    };
+    if (pot.status !== 'idle') return;
+
+    const inv = { ...(myFarm.inventory || {}) };
+    let nextGold = myFarm.gold;
+    const nextPot = { ...pot };
+    let label = '';
+
+    if (slot === 'rice') {
+      if ((pot.riceUnits || 0) >= 2) return;
+      if ((inv.sticky_rice || 0) < 2) {
+        setToastMsg('Cần 2 🌾 Lúa Nếp Thơm trong kho (hãy gieo Lúa Nếp ở Vườn)!');
+        return;
+      }
+      inv.sticky_rice -= 2;
+      label = '2 🌾 Lúa Nếp Thơm';
+      nextPot.riceUnits = 2;
+      nextPot.riceBy = myName;
+    } else if (slot === 'bean') {
+      if ((pot.beanUnits || 0) >= 2) return;
+      if ((inv.mung_bean || 0) < 2) {
+        setToastMsg('Cần 2 🫘 Đậu Xanh Bùi trong kho (hãy gieo Đậu Xanh ở Vườn)!');
+        return;
+      }
+      inv.mung_bean -= 2;
+      label = '2 🫘 Đậu Xanh Bùi';
+      nextPot.beanUnits = 2;
+      nextPot.beanBy = myName;
+    } else if (slot === 'scallion') {
+      if ((pot.scallionUnits || 0) >= 1) return;
+      if ((inv.scallion || 0) < 1) {
+        setToastMsg('Cần 1 🧅 Hành Lá Mỡ Hành (hãy gieo Hành Lá chỉ 12s chín)!');
+        return;
+      }
+      inv.scallion -= 1;
+      label = '1 🧅 Hành Lá Mỡ Hành';
+      nextPot.scallionUnits = 1;
+      nextPot.scallionBy = myName;
+    } else if (slot === 'meat') {
+      if ((pot.meatUnits || 0) >= 1) return;
+      const candidate = ['smoked_pork', 'lamb_roast', 'roast_chicken', 'egg', 'truffle'].find(
+        (id) => (inv[id] || 0) >= 1
+      );
+      if (!candidate) {
+        setToastMsg('Chưa có Thịt Ba Chỉ / Trứng trong kho! Bạn có thể bấm nút Chợ 40💰 bên cạnh!');
+        return;
+      }
+      inv[candidate] -= 1;
+      label = getFarmGoodInfo(candidate).name;
+      nextPot.meatUnits = 1;
+      nextPot.meatBy = myName;
+    } else {
+      if ((pot.meatUnits || 0) >= 1) return;
+      if (myFarm.gold < 40) {
+        setToastMsg('Cần 40💰 để mua Thịt Ba Chỉ & Củi Lạt!');
+        return;
+      }
+      nextGold -= 40;
+      label = 'Thịt Heo & Củi Lạt (40💰)';
+      nextPot.meatUnits = 1;
+      nextPot.meatBy = myName;
+    }
+
+    const now = getNow();
+    const readyToCook =
+      (nextPot.riceUnits || 0) >= 2 &&
+      (nextPot.beanUnits || 0) >= 2 &&
+      (nextPot.scallionUnits || 0) >= 1 &&
+      (nextPot.meatUnits || 0) >= 1;
+    if (readyToCook) {
+      nextPot.status = 'cooking';
+      nextPot.startedAt = now;
+      nextPot.readyAt = now + 180000;
+      nextPot.stokes = 0;
+      nextPot.claimedBoy = false;
+      nextPot.claimedGirl = false;
+    }
+
+    await patchWorld(
+      {
+        [myRole]: {
+          ...myFarm,
+          gold: nextGold,
+          inventory: inv,
+          reputation: (myFarm.reputation || 0) + 5,
+          intimacy: (myFarm.intimacy || 0) + 6,
+          txHistory: appendTx(myFarm, `🍲 Góp ${label} vào Nồi Bánh Chưng`, { rep: 5 }),
+        },
+      },
+      { coopBanhChung: nextPot }
+    );
+    canvasRef.current?.spawnEmote('🍲');
+    setToastMsg(readyToCook ? '🔥 Đủ 4 vị Nếp-Đỗ-Hành-Thịt! Nồi Bánh Chưng đã nổi lửa!' : `🍲 Đã góp ${label} (+6💖 Ăn Ý)!`);
+  };
+
+  const handleStokeBanhChung = async () => {
+    const pot = worldRef.current.coopBanhChung;
+    if (!pot || pot.status !== 'cooking') return;
+    const now = getNow();
+    if (pot.readyAt <= now) return;
+    const newReady = Math.max(now, pot.readyAt - 30000);
+    const nextPot = {
+      ...pot,
+      readyAt: newReady,
+      status: newReady <= now ? ('ready' as const) : ('cooking' as const),
+      stokes: Math.min(5, (pot.stokes || 0) + 1),
+      lastStokedBy: myRole,
+      lastStokedAt: now,
+    };
+    await patchWorld(
+      {
+        [myRole]: {
+          ...myFarm,
+          exp: myFarm.exp + 12,
+          reputation: (myFarm.reputation || 0) + 5,
+          intimacy: (myFarm.intimacy || 0) + 4,
+        },
+      },
+      { coopBanhChung: nextPot }
+    );
+    canvasRef.current?.spawnEmote('🔥');
+    setToastMsg(newReady <= now ? '✨ Bánh Chưng đã chín thơm lừng! Mau nhận thưởng!' : '🔥 Châm củi thành công (-15s & +10% Độ Ngon)!');
+  };
+
+  const handleClaimBanhChung = async () => {
+    const pot = worldRef.current.coopBanhChung;
+    const now = getNow();
+    if (!pot || (pot.status !== 'ready' && !(pot.status === 'cooking' && pot.readyAt <= now))) return;
+    const iClaimed = myRole === 'boy' ? pot.claimedBoy : pot.claimedGirl;
+    if (iClaimed) return;
+
+    const flavorMult = Math.min(1.5, 1 + (pot.stokes || 0) * 0.1);
+    const goldGain = Math.round(135 * flavorMult);
+    const nextBoy = myRole === 'boy' ? true : Boolean(pot.claimedBoy);
+    const nextGirl = myRole === 'girl' ? true : Boolean(pot.claimedGirl);
+    const bothDone = nextBoy && nextGirl;
+
+    const nextPot = bothDone
+      ? {
+          status: 'idle' as const,
+          riceUnits: 0,
+          beanUnits: 0,
+          scallionUnits: 0,
+          meatUnits: 0,
+          startedAt: 0,
+          readyAt: 0,
+          stokes: 0,
+          lastStokedBy: null,
+          lastStokedAt: 0,
+          claimedBoy: false,
+          claimedGirl: false,
+        }
+      : {
+          ...pot,
+          status: 'ready' as const,
+          claimedBoy: nextBoy,
+          claimedGirl: nextGirl,
+        };
+
+    const inv = { ...(myFarm.inventory || {}) };
+    const canStoreFeast = usedStorage + 1 <= maxStorage;
+    if (canStoreFeast) inv.banh_chung = (inv.banh_chung || 0) + 1;
+
+    await patchWorld(
+      {
+        [myRole]: {
+          ...myFarm,
+          gold: myFarm.gold + goldGain + (canStoreFeast ? 0 : 40),
+          diamonds: (myFarm.diamonds ?? 0) + 1,
+          reputation: (myFarm.reputation || 0) + 20,
+          intimacy: (myFarm.intimacy || 0) + 10,
+          exp: myFarm.exp + 45,
+          inventory: inv,
+          txHistory: appendTx(myFarm, '🍲 Nhận thưởng Bánh Chưng Hoàng Kim', {
+            gold: goldGain,
+            gems: 1,
+            rep: 20,
+          }),
+        },
+      },
+      { coopBanhChung: nextPot }
+    );
+    confetti({ particleCount: 70, spread: 80 });
+    canvasRef.current?.spawnEmote('🍲');
+    setToastMsg(`🎁 Nhận +${goldGain}💰, +1💎, +20⭐, +10💖 & ${canStoreFeast ? '1 Mâm Bánh Chưng!' : '+40💰!'}`);
+  };
+
+  const handleCraftFirework = async (fwId: string) => {
+    const fw = FIREWORK_RECIPES[fwId as keyof typeof FIREWORK_RECIPES];
+    if (!fw) return;
+    const needPaper = fw.materials.firework_paper || 0;
+    const needPowder = fw.materials.firework_powder || 0;
+    if ((myFarm.items?.firework_paper || 0) < needPaper || (myFarm.items?.firework_powder || 0) < needPowder) {
+      setToastMsg(`Thiếu nguyên liệu (${needPaper}🧧 Giấy Đỏ + ${needPowder}✨ Thuốc Pháo)!`);
+      return;
+    }
+    const cropNeed = 'cropNeed' in fw && fw.cropNeed ? fw.cropNeed : null;
+    if (cropNeed && (myFarm.inventory?.[cropNeed.id] || 0) < cropNeed.qty) {
+      setToastMsg(`Cần thêm ${cropNeed.qty} 🌽 Ngô Vàng!`);
+      return;
+    }
+
+    await updateMyFarm((prev) => {
+      const items = {
+        ...(prev.items || {}),
+        firework_paper: (prev.items?.firework_paper || 0) - needPaper,
+        firework_powder: (prev.items?.firework_powder || 0) - needPowder,
+        [fw.id]: (prev.items?.[fw.id] || 0) + 1,
+      };
+      const inv = { ...(prev.inventory || {}) };
+      if (cropNeed) inv[cropNeed.id] = Math.max(0, (inv[cropNeed.id] || 0) - cropNeed.qty);
+      return {
+        ...prev,
+        items,
+        inventory: inv,
+        exp: prev.exp + 20,
+        txHistory: appendTx(prev, `🧨 Chế tạo 1 ${fw.name}`),
+      };
+    });
+    canvasRef.current?.spawnEmote('🧨');
+    setToastMsg(`🛠️ Chế tạo thành công 1 ${fw.icon} ${fw.name}!`);
+  };
+
+  const handleLaunchCraftedFirework = async (fwId: string) => {
+    const fw = FIREWORK_RECIPES[fwId as keyof typeof FIREWORK_RECIPES];
+    if (!fw || (myFarm.items?.[fw.id] || 0) <= 0) return;
+
+    await patchWorld(
+      {
+        [myRole]: {
+          ...myFarm,
+          gold: myFarm.gold + fw.rewardGold,
+          reputation: (myFarm.reputation || 0) + fw.rewardRep,
+          intimacy: (myFarm.intimacy || 0) + 8,
+          items: { ...(myFarm.items || {}), [fw.id]: Math.max(0, (myFarm.items?.[fw.id] || 0) - 1) },
+          txHistory: appendTx(myFarm, `🎆 Đốt ${fw.name} gửi sang ${partnerName}`, {
+            gold: fw.rewardGold,
+            rep: fw.rewardRep,
+          }),
+        },
+      },
+      {
+        sharedFirework: {
+          uid: makeUid('sfw'),
+          style: fw.style,
+          label: fw.name,
+          senderRole: myRole,
+          senderName: myName,
+          launchedAt: getNow(),
+        },
+      }
+    );
+    setActivePanel(null);
+    setToastMsg(`🎆 Đã đốt ${fw.icon} ${fw.name} đồng bộ sang màn hình ${partnerName} (+${fw.rewardGold}💰)!`);
+  };
+
+  const handleHelpPartnerPlot = async (plotIdx: number) => {
+    if (!isVisiting) return;
+    const partnerFarm = worldRef.current.farms[partnerRole];
+    const plot = partnerFarm.plots?.[plotIdx];
+    const now = getNow();
+    if (!plot?.cropId || getPlotProgress(plot, now).ready) return;
+    if ((plot.helpedAt || 0) >= plot.plantedAt && plot.helpedAt) {
+      setToastMsg(`Ô cây này bạn vừa tưới hộ ${partnerName} rồi!`);
+      return;
+    }
+
+    const boostMs = Math.max(12000, Math.round((plot.durationMs || 20000) * 0.35));
+    const nextPlots = [...partnerFarm.plots];
+    nextPlots[plotIdx] = { ...plot, plantedAt: plot.plantedAt - boostMs, helpedAt: now };
+
+    await patchWorld(
+      {
+        [myRole]: {
+          ...myFarm,
+          gold: myFarm.gold + 15,
+          exp: myFarm.exp + 18,
+          reputation: (myFarm.reputation || 0) + 8,
+          intimacy: (myFarm.intimacy || 0) + 10,
+          txHistory: appendTx(myFarm, `💧 Tưới cây hộ ${partnerName}`, { gold: 15, rep: 8 }),
+        },
+        [partnerRole]: {
+          ...partnerFarm,
+          intimacy: (partnerFarm.intimacy || 0) + 5,
+          plots: nextPlots,
+        },
+      },
+      {
+        raidLogs: [
+          {
+            uid: makeUid('care'),
+            actorRole: myRole,
+            targetRole: partnerRole,
+            message: `💧 ${myName} đã tưới cây giúp ${partnerName} (+10💖 Ăn Ý)!`,
+            timestamp: now,
+          },
+          ...(worldRef.current.raidLogs || []),
+        ].slice(0, 20),
+      }
+    );
+    setContextTarget(null);
+    canvasRef.current?.spawnEmote('💧💖');
+    setToastMsg(`💧 Tưới cây hộ ${partnerName} thành công (+15💰, +10💖 Ăn Ý)!`);
+  };
+
+  const handleHelpPartnerAnimal = async (barnIdx: number) => {
+    if (!isVisiting) return;
+    if (myFarm.gold < 10) {
+      setToastMsg('Cần 10💰 mua cám cho thú của người yêu ăn giúp!');
+      return;
+    }
+    const partnerFarm = worldRef.current.farms[partnerRole];
+    const slot = partnerFarm.animals?.[barnIdx];
+    const now = getNow();
+    if (!slot?.animalId) return;
+
+    const nextAnimals = [...partnerFarm.animals];
+    nextAnimals[barnIdx] = {
+      ...slot,
+      fed: true,
+      lastByproductAt: now,
+      raisedAt: slot.raisedAt - Math.round((slot.durationMs || 40000) * 0.25),
+    };
+
+    await patchWorld(
+      {
+        [myRole]: {
+          ...myFarm,
+          gold: myFarm.gold + 15, // -10 mua cám + 25 thưởng chăm hộ = +15 net
+          exp: myFarm.exp + 20,
+          reputation: (myFarm.reputation || 0) + 10,
+          intimacy: (myFarm.intimacy || 0) + 12,
+          txHistory: appendTx(myFarm, `🌽 Cho thú nhà ${partnerName} ăn hộ`, { gold: 15, rep: 10 }),
+        },
+        [partnerRole]: {
+          ...partnerFarm,
+          intimacy: (partnerFarm.intimacy || 0) + 6,
+          animals: nextAnimals,
+        },
+      },
+      {
+        raidLogs: [
+          {
+            uid: makeUid('care'),
+            actorRole: myRole,
+            targetRole: partnerRole,
+            message: `🌽 ${myName} vừa cho vật nuôi nhà ${partnerName} ăn no (+12💖 Ăn Ý)!`,
+            timestamp: now,
+          },
+          ...(worldRef.current.raidLogs || []),
+        ].slice(0, 20),
+      }
+    );
+    setContextTarget(null);
+    canvasRef.current?.spawnEmote('🌽💖');
+    setToastMsg(`🌽 Cho thú nhà ${partnerName} ăn giúp thành công (+15💰, +12💖 Ăn Ý)!`);
+  };
+
   const handleSceneInteract = async (target: SceneInteractTarget) => {
     if (!isVisiting && target.type === 'ground') {
+      if (toolMode.kind === 'place_structure') {
+        const cfg = FARM_STRUCTURES[toolMode.structureId as keyof typeof FARM_STRUCTURES];
+        if (!cfg) {
+          setToolMode({ kind: 'inspect' });
+          return;
+        }
+        if ((myFarm.level || 0) < (cfg.minLevel || 0)) {
+          setToastMsg(`Cần đạt Level ${cfg.minLevel} để xây ${cfg.name}!`);
+          return;
+        }
+        const curList = myFarm.placedStructures || [];
+        const curCount = curList.filter((s) => s.structureId === cfg.id).length;
+        const effectiveLimit = getEffectiveStructureLimit(cfg.id, myFarm.level, myFarm.landTier || 0);
+        if (curCount >= effectiveLimit) {
+          setToastMsg(`Đã đạt giới hạn ${effectiveLimit} ${cfg.name} (mở rộng bản đồ hoặc lên cấp để xây thêm)!`);
+          setToolMode({ kind: 'inspect' });
+          return;
+        }
+        if (myFarm.gold < cfg.costGold) {
+          setToastMsg(`Thiếu ${cfg.costGold}💰 để xây ${cfg.name}!`);
+          return;
+        }
+        const repMap: Record<string, number> = {
+          mansion_house: 25,
+          mgmt_office: 15,
+          fountain: 15,
+          villa_house: 12,
+          koi_pond: 12,
+          flower_cart: 12,
+          warehouse_hub: 10,
+          love_gate: 10,
+          wedding_cake_table: 10,
+          bakery: 10,
+          campfire: 8,
+          welcome_arch: 8,
+          peach_tree_tet: 5,
+          shop_stall: 5,
+          mailbox: 5,
+        };
+        const repBonus = repMap[cfg.id] ?? 2;
+        const ts = getNow();
+        const buildMs = (cfg.buildTimeSec || 25) * 1000;
+        await updateMyFarm((prev) => ({
+          ...prev,
+          gold: prev.gold - cfg.costGold,
+          exp: prev.exp + 25,
+          reputation: (prev.reputation || 0) + repBonus,
+          placedStructures: [
+            ...(prev.placedStructures || []),
+            {
+              uid: makeUid('st'),
+              structureId: cfg.id,
+              gx: target.gx,
+              gy: target.gy,
+              buildStartedAt: ts,
+              buildReadyAt: ts + buildMs,
+            },
+          ],
+          txHistory: appendTx(prev, `🚧 Khởi công xây ${cfg.name}`, { gold: -cfg.costGold, rep: repBonus }),
+        }));
+        confetti({ particleCount: 30, spread: 50, origin: { y: 0.65 } });
+        canvasRef.current?.spawnEmote('🔨', target.gx, target.gy);
+        if (curCount + 1 >= effectiveLimit) {
+          setToolMode({ kind: 'inspect' });
+        }
+        setToastMsg(`🚧 Đang xây ${cfg.name} (⏱️ ${cfg.buildTimeSec || 25}s, +${repBonus}⭐)!`);
+        return;
+      }
+
+      if (toolMode.kind === 'move_structure') {
+        const uid = toolMode.uid;
+        await updateMyFarm((prev) => ({
+          ...prev,
+          placedStructures: (prev.placedStructures || []).map((s) =>
+            s.uid === uid ? { ...s, gx: target.gx, gy: target.gy } : s
+          ),
+        }));
+        setToolMode({ kind: 'inspect' });
+        canvasRef.current?.spawnEmote('✅', target.gx, target.gy);
+        setToastMsg('✅ Đã sắp xếp lại vị trí công trình!');
+        return;
+      }
+
+      if (toolMode.kind === 'move_plot') {
+        const pIdx = toolMode.plotIndex;
+        const hPos = myFarm.buildingPositions?.house || { gx: 3, gy: 3 };
+        if (
+          target.gx < 1 ||
+          (Math.abs(target.gx - hPos.gx) <= 0.6 && Math.abs(target.gy - hPos.gy) <= 0.6)
+        ) {
+          setToastMsg('🚫 Không thể đặt ô đất lên sông hoặc Nhà chính! Hãy chọn bãi cỏ trống.');
+          return;
+        }
+        const unlockedCount = getUnlockedPlotCount(
+          myFarm.buildings?.house,
+          myFarm.level,
+          myFarm.landTier || 0,
+          myFarm.extraPlotsBought || 0
+        );
+        const curPlots = myFarm.plots || [];
+        const oldDef = ISO_PLOT_CELLS[pIdx] || [6, 3];
+        const oldGx = curPlots[pIdx]?.gx !== undefined ? curPlots[pIdx].gx! : oldDef[0];
+        const oldGy = curPlots[pIdx]?.gy !== undefined ? curPlots[pIdx].gy! : oldDef[1];
+        const swapIdx = ISO_PLOT_CELLS.findIndex(([defGx, defGy], idx) => {
+          if (idx >= unlockedCount || idx === pIdx) return false;
+          const px = Math.round(curPlots[idx]?.gx !== undefined ? curPlots[idx].gx! : defGx);
+          const py = Math.round(curPlots[idx]?.gy !== undefined ? curPlots[idx].gy! : defGy);
+          return px === target.gx && py === target.gy;
+        });
+
+        if (swapIdx < 0 && Math.round(oldGx) === target.gx && Math.round(oldGy) === target.gy) {
+          setToastMsg(`🟫 Đây là vị trí hiện tại của Ô Đất #${pIdx + 1} — chạm vào ô cỏ khác để dời!`);
+          return;
+        }
+
+        await updateMyFarm((prev) => {
+          const plots = [...(prev.plots || [])];
+          if (plots[pIdx]) {
+            plots[pIdx] = { ...plots[pIdx], gx: target.gx, gy: target.gy };
+          }
+          if (swapIdx >= 0 && plots[swapIdx]) {
+            plots[swapIdx] = { ...plots[swapIdx], gx: oldGx, gy: oldGy };
+          }
+          return { ...prev, plots };
+        });
+        setToolMode({ kind: 'inspect' });
+        canvasRef.current?.spawnEmote('✅', target.gx, target.gy);
+        setToastMsg(
+          swapIdx >= 0
+            ? `🔄 Đã đổi vị trí Ô Đất #${pIdx + 1} và Ô Đất #${swapIdx + 1}!`
+            : `✅ Đã dời Ô Đất #${pIdx + 1} tới tọa độ (${target.gx}, ${target.gy})!`
+        );
+        return;
+      }
+
       if (toolMode.kind === 'move_building') {
         const bId = toolMode.buildingId;
         await updateMyFarm((prev) => ({
           ...prev,
           buildingPositions: { ...(prev.buildingPositions || {}), [bId]: { gx: target.gx, gy: target.gy } },
+          placedStructures:
+            bId === 'barn' || bId === 'slaughterhouse'
+              ? (prev.placedStructures || []).map((s) =>
+                  s.structureId === bId ? { ...s, gx: target.gx, gy: target.gy } : s
+                )
+              : prev.placedStructures,
         }));
         setToolMode({ kind: 'inspect' });
         canvasRef.current?.spawnEmote('✅', target.gx, target.gy);
@@ -767,14 +3142,24 @@ export default function CoupleFarmShell() {
         setToastMsg(`${dec.icon} Đặt thành công!`);
         return;
       }
+      if (toolMode.kind === 'plant') {
+        setToastMsg('🌱 Chạm vào Ô Đất trồng còn trống (viền xanh) để gieo hạt!');
+        return;
+      }
     }
 
     if (!isVisiting && target.type === 'plot') {
-      const unlocked = getUnlockedPlotCount(myFarm.buildings?.house);
+      const unlocked = getUnlockedPlotCount(myFarm.buildings?.house, myFarm.level, myFarm.landTier || 0, myFarm.extraPlotsBought || 0);
       const plot = myFarm.plots?.[target.index];
-      if (target.index < unlocked && toolMode.kind === 'plant' && !plot?.cropId) {
-        await handlePlantCrop(target.index, toolMode.cropId);
-        return;
+      if (target.index < unlocked && toolMode.kind === 'plant') {
+        if (!plot?.cropId) {
+          await handlePlantCrop(target.index, toolMode.cropId);
+          return;
+        }
+        if (getPlotProgress(plot, nowMs).ready) {
+          await handleHarvestPlot(target.index);
+          return;
+        }
       }
       if (toolMode.kind === 'inspect' && plot?.cropId && getPlotProgress(plot, nowMs).ready) {
         await handleHarvestPlot(target.index);
@@ -793,17 +3178,23 @@ export default function CoupleFarmShell() {
           : 'relative flex-1 min-h-0 h-full overflow-hidden flex flex-col justify-between rounded-2xl border-2 border-amber-700/70 shadow-lg bg-[#7dd3fc]'
       }
     >
-      {/* LỚP RENDER 2D ISOMETRIC HTML5 CANVAS (SIÊU NÉT & 60 FPS) */}
       <div className="absolute inset-0 z-0">
         <IsometricFarmCanvas
           ref={canvasRef}
           farm={activeFarm}
           farmerRole={myRole}
           farmerName={myName}
+          partnerName={partnerName}
           toolMode={toolMode}
           isVisiting={isVisiting}
           isStealthActive={isStealthActive && isVisiting}
+          isNight={isNight}
+          tetMode={tetMode}
+          isMarried={isMarried}
+          weather={weather}
+          coopBanhChung={world.coopBanhChung}
           onInteract={handleSceneInteract}
+          onOpenPanel={(p) => setActivePanel(p)}
           onClickBridge={() => {
             setIsVisiting((v) => !v);
             setToolMode({ kind: 'inspect' });
@@ -819,9 +3210,15 @@ export default function CoupleFarmShell() {
         partnerName={partnerName}
         myAvatar={myAvatar}
         myFarm={myFarm}
+        wedding={world.wedding}
+        coopBanhChung={world.coopBanhChung}
         isVisiting={isVisiting}
         isFullscreen={isFullscreen}
+        isNight={isNight}
+        tetMode={tetMode}
+        weather={weather}
         stealthRemainSec={stealthRemainSec}
+        workerRemainSec={workerRemainSec}
         readyCount={readySummary}
         readyQuestCount={readyQuestCount}
         readyAchCount={readyAchCount}
@@ -833,11 +3230,44 @@ export default function CoupleFarmShell() {
           setContextTarget(null);
         }}
         onToggleFullscreen={() => setIsFullscreen((f) => !f)}
+        onToggleNight={() => setIsNight((n) => !n)}
+        onToggleTet={handleToggleTet}
+        onFireTetFireworks={handleFireTetFireworks}
         onActivateStealth={handleActivateInvisibility}
         onOpenPanel={(p) => setActivePanel(p)}
         onChangeTool={setToolMode}
         onHarvestAll={handleHarvestAll}
       />
+
+      {/* POPUP CHÚC MỪNG LÊN CẤP KÈM THƯỞNG GDD */}
+      {levelUpNotice && (
+        <div
+          className="fixed inset-0 z-[120] flex items-center justify-center p-4 bg-slate-950/65 backdrop-blur-sm animate-in fade-in"
+          onClick={() => setLevelUpNotice(null)}
+        >
+          <div
+            className="bg-[#fffdf5] w-full max-w-sm rounded-3xl p-5 shadow-2xl border-4 border-amber-500 text-center space-y-3 animate-in zoom-in-95"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="text-4xl">🎉🆙👑</div>
+            <h3 className="font-serif font-extrabold text-xl text-amber-900">
+              Chúc Mừng Đạt Level {levelUpNotice.newLevel}!
+            </h3>
+            <p className="text-xs font-extrabold text-rose-600">{levelUpNotice.title}</p>
+            <div className="p-3 rounded-2xl bg-amber-50 border-2 border-amber-200 text-xs font-bold text-amber-950 space-y-1">
+              <div>🎁 Thưởng Lên Cấp: +{levelUpNotice.gold}💰 • +{levelUpNotice.diamonds}💎 • +{levelUpNotice.rep}⭐</div>
+              <div className="text-[11px] text-emerald-700">🔓 Mở khóa: {levelUpNotice.unlocksText}</div>
+            </div>
+            <button
+              type="button"
+              onClick={() => setLevelUpNotice(null)}
+              className="w-full py-2.5 rounded-2xl bg-gradient-to-r from-amber-500 to-orange-500 text-white text-xs font-black shadow cursor-pointer"
+            >
+              Tuyệt Vời! Tiếp Tục
+            </button>
+          </div>
+        </div>
+      )}
 
       <HayDayFloatingPanels
         activePanel={activePanel}
@@ -860,6 +3290,14 @@ export default function CoupleFarmShell() {
         onPlantCrop={handlePlantCrop}
         onHarvestPlot={handleHarvestPlot}
         onRaiseAnimal={handleRaiseAnimal}
+        onFeedAnimal={handleFeedAnimal}
+        onWaterPlot={handleWaterPlot}
+        onUpgradePlotSoil={handleUpgradePlotSoil}
+        onCraftAnimalFeed={handleCraftAnimalFeed}
+        onDeliverContract={handleDeliverContract}
+        onCreateAuction={handleCreateAuction}
+        onBidAuction={handleBidAuction}
+        onSelectSpecialty={handleSelectSpecialty}
         onCollectByproduct={handleCollectByproduct}
         onSendToSlaughterhouse={handleSendToSlaughterhouse}
         onCookCombo={handleCookCombo}
@@ -877,6 +3315,33 @@ export default function CoupleFarmShell() {
         onEnterRaidMode={() => setIsVisiting(true)}
         onSteal={handleStealFromPartner}
         onRemoveDecoration={handleRemoveDecoration}
+        onRemoveStructure={handleRemoveStructure}
+        onContributeWedding={handleContributeWedding}
+        onHoldWedding={handleHoldWedding}
+        onReplayWedding={handleReplayWedding}
+        onHelpPartnerPlot={handleHelpPartnerPlot}
+        onHelpPartnerAnimal={handleHelpPartnerAnimal}
+        onContributeBanhChung={handleContributeBanhChung}
+        onStokeBanhChung={handleStokeBanhChung}
+        onClaimBanhChung={handleClaimBanhChung}
+        onCraftFirework={handleCraftFirework}
+        onLaunchCraftedFirework={handleLaunchCraftedFirework}
+        onBoostConstruction={handleBoostConstruction}
+        onHireWorker={handleHireWorker}
+        onUpdateWorkerPlan={handleUpdateWorkerPlan}
+        onHireStaff={handleHireStaff}
+        onFireStaff={handleFireStaff}
+        onRefreshCandidates={handleRefreshCandidates}
+        onUpgradeOffice={handleUpgradeOffice}
+        onExpandMap={handleExpandMap}
+        onBuyPlot={handleBuyPlot}
+        onSelectBusinessModel={handleSelectBusinessModel}
+        onUpdateBusinessPlan={handleUpdateBusinessPlan}
+        onSellToBuyer={handleSellToBuyer}
+        onAcceptSupplyContract={handleAcceptSupplyContract}
+        onDeliverSupplyContract={handleDeliverSupplyContract}
+        onCancelSupplyContract={handleCancelSupplyContract}
+        onResetToLevel0={handleResetToLevel0}
         onRefreshCloud={() =>
           syncPullGameState(FARM_GAME_ID).then((r: unknown) => {
             if (r && typeof r === 'object' && 'farms' in r) {
