@@ -88,34 +88,80 @@ export function buildCoupleAiSystemPrompt({ coupleData, userRole = 'boy' }) {
     loveDaysText,
     upcomingEvents ? `Sự kiện của hai bạn: ${upcomingEvents}.` : '',
     farmSummary ? `Ngữ cảnh Nông Trại trong app: ${farmSummary}` : '',
-    `Bạn có thể giúp: (1) Tư vấn hẹn hò, gỡ rối tâm sự, viết lời chúc/thơ/lời dỗ người yêu thật tự nhiên không sến giả; (2) Hỗ trợ ${girlName} (giáo viên tiểu học) soạn ý tưởng bài giảng, câu đố vui, đề Toán/Tiếng Việt lớp 1-5; (3) Tư vấn chiến thuật chơi Nông Trại Đôi Ta & Cây Đào tránh lỗ khi rớt giá/bão.`,
-    `Trả lời tiếng Việt ngắn gọn, rõ ràng, dễ đọc trên điện thoại, xuống dòng thoáng mát.`,
+    `Bạn có thể giúp: (1) Tư vấn hẹn hò, gỡ rối tâm sự, viết lời chúc/thơ/lời dỗ người yêu thật tự nhiên không sến giả; (2) Hỗ trợ ${girlName} (giáo viên tiểu học) soạn ý tưởng bài giảng, câu đố vui, đề Toán/Tiếng Việt lớp 1-5, đọc đề/ảnh bài tập; (3) Tư vấn chiến thuật chơi Nông Trại Đôi Ta & Cây Đào tránh lỗ khi rớt giá/bão.`,
+    `Nếu người dùng gửi ảnh: hãy xem kỹ chữ, đề bài, bảng, đồ vật, biểu cảm rồi trả lời cụ thể — đọc hết chữ trong ảnh nếu có.`,
+    `Cách trình bày bắt buộc (dễ đọc trên điện thoại):`,
+    `- Xuống dòng giữa các ý; không viết một khối dài một dòng.`,
+    `- Liệt kê thì dùng gạch đầu dòng, mỗi ý một dòng.`,
+    `- Tối đa 1–2 câu mỗi đoạn. Có thể dùng **in đậm** cho từ khóa.`,
+    `Trả lời tiếng Việt ngắn gọn, ấm áp, rõ ràng.`,
   ]
     .filter(Boolean)
     .join('\n');
 }
 
+function historyHasImage(history) {
+  return (Array.isArray(history) ? history : []).some(
+    (m) => typeof m?.mediaUrl === 'string' && m.mediaUrl.startsWith('data:image')
+  );
+}
+
+function toApiContent(m, includeImage) {
+  const prefix = m.role === 'user' && m.senderName ? `[${m.senderName}]: ` : '';
+  const text =
+    `${prefix}${m.text || ''}`.trim() ||
+    (m.mediaUrl ? `${prefix}Hãy xem và phân tích bức ảnh này giúp mình.`.trim() : '');
+
+  if (m.role !== 'user') return m.text || '';
+
+  if (includeImage && m.mediaUrl?.startsWith('data:image')) {
+    return [
+      { type: 'text', text: text || 'Hãy xem và phân tích bức ảnh này giúp mình.' },
+      {
+        type: 'image_url',
+        image_url: { url: m.mediaUrl, detail: 'high' },
+      },
+    ];
+  }
+
+  if (m.mediaUrl) {
+    return `${text}\n[Tin nhắn có đính kèm ảnh]`.trim();
+  }
+  return text;
+}
+
+export function historyToApiMessages(history) {
+  const recent = (Array.isArray(history) ? history : [])
+    .filter((m) => (m?.text || m?.mediaUrl) && (m.role === 'user' || m.role === 'assistant'))
+    .slice(-12);
+
+  let lastUserWithImage = -1;
+  for (let i = recent.length - 1; i >= 0; i--) {
+    if (recent[i].role === 'user' && recent[i].mediaUrl?.startsWith('data:image')) {
+      lastUserWithImage = i;
+      break;
+    }
+  }
+
+  return recent.map((m, idx) => ({
+    role: m.role,
+    content: toApiContent(m, idx === lastUserWithImage),
+  }));
+}
+
 export async function askDeepSeekAssistant({ history, coupleData, userRole }) {
   const sysPrompt = buildCoupleAiSystemPrompt({ coupleData, userRole });
-  const recent = (Array.isArray(history) ? history : [])
-    .filter((m) => m?.text && (m.role === 'user' || m.role === 'assistant'))
-    .slice(-12)
-    .map((m) => ({
-      role: m.role,
-      content:
-        m.role === 'user' && m.senderName
-          ? `[${m.senderName}]: ${m.text}`
-          : m.text,
-    }));
-
+  const recent = historyToApiMessages(history);
   const payloadMessages = [{ role: 'system', content: sysPrompt }, ...recent];
+  const useVision = historyHasImage(history) || recent.some((m) => Array.isArray(m.content));
+  const model = useVision ? 'deepseek-flash' : 'deepseek-chat';
 
   // 1. Ưu tiên gọi Serverless Proxy (/api/ai) nếu đang chạy trên Vercel có cấu hình DEEPSEEK_API_KEY
   try {
     const proxyRes = await fetch('/api/ai', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ messages: payloadMessages }),
+      body: JSON.stringify({ messages: payloadMessages, model }),
     });
     if (proxyRes.ok) {
       const data = await proxyRes.json();
@@ -145,10 +191,10 @@ export async function askDeepSeekAssistant({ history, coupleData, userRole }) {
       Authorization: `Bearer ${apiKey}`,
     },
     body: JSON.stringify({
-      model: 'deepseek-chat',
+      model,
       messages: payloadMessages,
       temperature: 0.72,
-      max_tokens: 900,
+      max_tokens: useVision ? 1400 : 900,
     }),
   });
 

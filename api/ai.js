@@ -17,6 +17,17 @@ export default async function handler(req, res) {
       return res.status(400).json({ error: 'Thiếu nội dung hội thoại.' });
     }
 
+    const hasImage = messages.some(
+      (m) =>
+        Array.isArray(m?.content) &&
+        m.content.some((part) => part?.type === 'image_url' || part?.type === 'file')
+    );
+    const model = hasImage
+      ? 'deepseek-flash'
+      : body.model === 'deepseek-flash'
+        ? 'deepseek-flash'
+        : 'deepseek-chat';
+
     const upstream = await fetch('https://api.deepseek.com/chat/completions', {
       method: 'POST',
       headers: {
@@ -24,10 +35,10 @@ export default async function handler(req, res) {
         Authorization: `Bearer ${apiKey}`,
       },
       body: JSON.stringify({
-        model: 'deepseek-chat',
+        model,
         messages,
         temperature: 0.72,
-        max_tokens: 900,
+        max_tokens: hasImage ? 1400 : 900,
       }),
     });
 

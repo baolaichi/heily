@@ -29,6 +29,58 @@ const AI_QUICK_PROMPTS = [
   { label: '💌 Viết lời chúc', text: 'Viết giúp mình một tin nhắn ngọt ngào, hóm hỉnh gửi cho người yêu lúc này!' },
 ];
 
+function formatInlineAiText(line) {
+  const parts = String(line || '').split(/(\*\*[^*]+\*\*)/g);
+  return parts.map((part, i) => {
+    if (part.startsWith('**') && part.endsWith('**') && part.length > 4) {
+      return (
+        <strong key={i} className="font-semibold">
+          {part.slice(2, -2)}
+        </strong>
+      );
+    }
+    return part;
+  });
+}
+
+function AiFormattedText({ text }) {
+  const lines = String(text || '').replace(/\r\n/g, '\n').split('\n');
+  return (
+    <div className="leading-relaxed break-words">
+      {lines.map((line, i) => (
+        <span key={i}>
+          {line ? formatInlineAiText(line) : '\u00A0'}
+          {i < lines.length - 1 ? <br /> : null}
+        </span>
+      ))}
+    </div>
+  );
+}
+
+function trimAiHistory(list) {
+  const trimmed = (Array.isArray(list) ? list : []).slice(-24);
+  let keptImages = 0;
+  const out = [];
+  for (let i = trimmed.length - 1; i >= 0; i--) {
+    const m = trimmed[i];
+    if (m?.mediaUrl) {
+      if (keptImages >= 4) {
+        out.unshift({
+          ...m,
+          mediaUrl: '',
+          text: m.text || '📷 [đã gửi ảnh]',
+        });
+      } else {
+        keptImages += 1;
+        out.unshift(m);
+      }
+    } else {
+      out.unshift(m);
+    }
+  }
+  return out;
+}
+
 export default function CoupleChat() {
   const { coupleData, myRole } = useCouple();
   const [isOpen, setIsOpen] = useState(false);
@@ -53,6 +105,8 @@ export default function CoupleChat() {
     return [];
   });
   const [aiInput, setAiInput] = useState('');
+  const [aiSelectedImage, setAiSelectedImage] = useState(null);
+  const [aiImagePreview, setAiImagePreview] = useState('');
   const [isAiThinking, setIsAiThinking] = useState(false);
   const [aiError, setAiError] = useState('');
   const [showKeyBox, setShowKeyBox] = useState(false);
@@ -62,6 +116,8 @@ export default function CoupleChat() {
   const messagesEndRef = useRef(null);
   const aiEndRef = useRef(null);
   const fileInputRef = useRef(null);
+  const aiFileInputRef = useRef(null);
+  const aiInputRef = useRef(null);
   const chatBoxRef = useRef(null);
 
   const {
@@ -222,33 +278,77 @@ export default function CoupleChat() {
   }, []);
 
   const persistAiThread = async (nextList) => {
-    const trimmed = nextList.slice(-30);
+    const trimmed = trimAiHistory(nextList);
     setAiMessages(trimmed);
     try {
       localStorage.setItem(AI_CHAT_LOCAL_KEY, JSON.stringify(trimmed));
-    } catch {}
+    } catch {
+      try {
+        const lighter = trimAiHistory(
+          trimmed.map((m, i) =>
+            i < trimmed.length - 2 ? { ...m, mediaUrl: m.mediaUrl ? '' : m.mediaUrl } : m
+          )
+        );
+        localStorage.setItem(AI_CHAT_LOCAL_KEY, JSON.stringify(lighter));
+      } catch {}
+    }
     await syncPushGameState(AI_CHAT_GAME_ID, { messages: trimmed });
   };
 
-  const handleAskAi = async (customText) => {
-    const text = (typeof customText === 'string' ? customText : aiInput).trim();
-    if (!text || isAiThinking) return;
+  const resizeAiInput = (el) => {
+    if (!el) return;
+    el.style.height = 'auto';
+    el.style.height = `${Math.min(el.scrollHeight, 120)}px`;
+  };
 
+  const handleAiFileSelect = async (e) => {
+    const file = e.target.files?.[0];
+    if (!file || !file.type.startsWith('image/')) return;
+    if (aiImagePreview) URL.revokeObjectURL(aiImagePreview);
+    setAiSelectedImage(file);
+    setAiImagePreview(URL.createObjectURL(file));
+  };
+
+  const clearAiImage = () => {
+    if (aiImagePreview) URL.revokeObjectURL(aiImagePreview);
+    setAiSelectedImage(null);
+    setAiImagePreview('');
+    if (aiFileInputRef.current) aiFileInputRef.current.value = '';
+  };
+
+  const handleAskAi = async (customText) => {
+    const fromQuickPrompt = typeof customText === 'string';
+    const text = (fromQuickPrompt ? customText : aiInput).trim();
+    const imageFile = fromQuickPrompt ? null : aiSelectedImage;
+    if ((!text && !imageFile) || isAiThinking) return;
+
+    setIsAiThinking(true);
     setAiError('');
-    if (typeof customText !== 'string') setAiInput('');
+    if (!fromQuickPrompt) {
+      setAiInput('');
+      if (aiInputRef.current) {
+        aiInputRef.current.style.height = 'auto';
+      }
+    }
+
+    let mediaUrl = '';
+    if (imageFile) {
+      mediaUrl = await compressImageToBase64(imageFile, 720, 0.62);
+      clearAiImage();
+    }
 
     const userEntry = {
       id: `ai_u_${Date.now()}`,
       role: 'user',
       senderRole: userRole,
       senderName: currentName,
-      text,
+      text: text || (mediaUrl ? 'Xem giúp mình bức ảnh này nhé!' : ''),
+      mediaUrl: mediaUrl || '',
       timestamp: Date.now(),
     };
     const nextWithUser = [...aiMessages, userEntry];
     await persistAiThread(nextWithUser);
 
-    setIsAiThinking(true);
     try {
       const reply = await askDeepSeekAssistant({
         history: nextWithUser,
@@ -624,7 +724,7 @@ export default function CoupleChat() {
                       </div>
                       <p className="font-bold text-slate-800 text-sm">Trợ Lý DeepSeek của {boyName} &amp; {girlName}</p>
                       <p className="text-xs text-slate-500 mt-1 max-w-xs">
-                        Hỏi bất cứ gì: tư vấn hẹn hò, viết lời nhắn dỗ dành, soạn câu hỏi tiểu học hay mẹo Nông Trại!
+                        Hỏi bất cứ gì hoặc gửi ảnh để AI đọc giúp: đề bài, ảnh hẹn hò, mẹo Nông Trại... Enter để gửi, Shift+Enter để xuống dòng.
                       </p>
                     </div>
                   ) : (
@@ -636,13 +736,21 @@ export default function CoupleChat() {
                             {isUser ? m.senderName || currentName : '🤖 Trợ Lý AI'}
                           </span>
                           <div
-                            className={`max-w-[86%] p-2.5 rounded-2xl text-xs sm:text-[13px] leading-relaxed whitespace-pre-wrap shadow-xs ${
+                            className={`max-w-[86%] p-2.5 rounded-2xl text-xs sm:text-[13px] shadow-xs ${
                               isUser
                                 ? 'bg-indigo-600 text-white rounded-br-none'
                                 : 'bg-white border border-indigo-100 text-slate-800 rounded-bl-none'
                             }`}
                           >
-                            {m.text}
+                            {m.mediaUrl ? (
+                              <img
+                                src={m.mediaUrl}
+                                alt="ảnh gửi AI"
+                                className="rounded-xl max-h-44 w-auto object-cover mb-1.5 cursor-pointer hover:opacity-95"
+                                onClick={() => window.open(m.mediaUrl, '_blank')}
+                              />
+                            ) : null}
+                            <AiFormattedText text={m.text} />
                           </div>
                           {!isUser && (
                             <div className="flex items-center gap-1.5 mt-1 px-1">
@@ -700,23 +808,82 @@ export default function CoupleChat() {
                   ))}
                 </div>
 
+                {aiImagePreview && (
+                  <div className="px-2.5 py-1.5 bg-indigo-50 border-t border-indigo-100 flex items-center justify-between shrink-0">
+                    <div className="flex items-center gap-2 min-w-0">
+                      <img
+                        src={aiImagePreview}
+                        alt="preview"
+                        className="w-11 h-11 object-cover rounded-lg border border-indigo-200"
+                      />
+                      <span className="text-[11px] text-indigo-800 font-medium truncate">
+                        Ảnh sẽ gửi cho AI đọc
+                      </span>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={clearAiImage}
+                      className="text-indigo-500 hover:text-indigo-800 p-1 cursor-pointer"
+                      title="Bỏ ảnh"
+                    >
+                      <X className="w-4 h-4" />
+                    </button>
+                  </div>
+                )}
+
                 <form
                   onSubmit={(e) => {
                     e.preventDefault();
                     handleAskAi();
                   }}
-                  className="p-2.5 bg-white border-t border-indigo-200/80 flex items-center gap-2 shrink-0"
+                  className="p-2.5 bg-white border-t border-indigo-200/80 flex items-end gap-2 shrink-0"
                 >
                   <input
-                    type="text"
+                    type="file"
+                    ref={aiFileInputRef}
+                    onChange={handleAiFileSelect}
+                    accept="image/*"
+                    className="hidden"
+                  />
+                  <button
+                    type="button"
+                    disabled={isAiThinking}
+                    onClick={() => aiFileInputRef.current?.click()}
+                    className="w-9 h-9 rounded-full bg-indigo-100 hover:bg-indigo-200 text-indigo-600 flex items-center justify-center transition shrink-0 cursor-pointer disabled:opacity-50"
+                    title="Gửi ảnh cho AI đọc"
+                  >
+                    <Image className="w-4 h-4" />
+                  </button>
+                  <textarea
+                    ref={aiInputRef}
+                    rows={1}
                     value={aiInput}
-                    onChange={(e) => setAiInput(e.target.value)}
-                    placeholder="Hỏi Trợ Lý AI của hai đứa..."
-                    className="flex-1 py-2 px-3.5 bg-indigo-50/50 border border-indigo-200 rounded-full text-sm text-slate-800 placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-indigo-400 focus:bg-white transition"
+                    onChange={(e) => {
+                      setAiInput(e.target.value);
+                      resizeAiInput(e.target);
+                    }}
+                    onPaste={(e) => {
+                      const file = [...(e.clipboardData?.files || [])].find((f) =>
+                        f.type.startsWith('image/')
+                      );
+                      if (!file) return;
+                      e.preventDefault();
+                      if (aiImagePreview) URL.revokeObjectURL(aiImagePreview);
+                      setAiSelectedImage(file);
+                      setAiImagePreview(URL.createObjectURL(file));
+                    }}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter' && !e.shiftKey) {
+                        e.preventDefault();
+                        handleAskAi();
+                      }
+                    }}
+                    placeholder="Hỏi Trợ Lý AI... Shift+Enter xuống dòng"
+                    className="flex-1 max-h-[120px] min-h-[36px] py-2 px-3.5 bg-indigo-50/50 border border-indigo-200 rounded-2xl text-sm text-slate-800 placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-indigo-400 focus:bg-white transition resize-none leading-relaxed"
                   />
                   <button
                     type="submit"
-                    disabled={isAiThinking || !aiInput.trim()}
+                    disabled={isAiThinking || (!aiInput.trim() && !aiSelectedImage)}
                     className="w-9 h-9 rounded-full bg-indigo-600 hover:bg-indigo-700 text-white flex items-center justify-center shadow-md disabled:opacity-50 cursor-pointer shrink-0"
                   >
                     <Send className="w-4 h-4" />
