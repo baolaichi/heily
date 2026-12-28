@@ -1,7 +1,18 @@
 import { useState } from 'react';
 import { Maximize2, Minimize2, Moon, Sparkles, Star, Sun } from 'lucide-react';
 import { ActiveToolMode, CoopBanhChungState, CoupleRole, FarmState, FloatingPanelId, WeatherKind, WeddingState } from '../../../types/game';
-import { FARM_CROPS, FARM_DECORATIONS, FARM_STRUCTURES, FARM_WEATHER, MIN_PVP_LEVEL, getLevelConfig } from '../../../data/farmData';
+import {
+  FARM_ANIMALS,
+  FARM_CROPS,
+  FARM_DECORATIONS,
+  FARM_STRUCTURES,
+  FARM_WEATHER,
+  MIN_PVP_LEVEL,
+  getHouseDefenseBonus,
+  getInflationMultiplier,
+  getLevelConfig,
+  getMarketCondition,
+} from '../../../data/farmData';
 import { getCropSpriteById } from '../config/spriteConfig';
 import FarmSpriteIcon from './FarmSpriteIcon';
 
@@ -18,11 +29,16 @@ interface CoupleFarmHudProps {
   isNight: boolean;
   tetMode: boolean;
   weather?: WeatherKind;
+  nowMs?: number;
   stealthRemainSec: number;
   workerRemainSec: number;
   readyCount: number;
+  hungryCount?: number;
+  emptyPlotCount?: number;
   readyQuestCount: number;
   readyAchCount: number;
+  unreadMailCount?: number;
+  pendingOrderCount?: number;
   toolMode: ActiveToolMode;
   toastMsg: string;
   onToggleVisiting: (visiting: boolean) => void;
@@ -34,6 +50,8 @@ interface CoupleFarmHudProps {
   onOpenPanel: (panel: FloatingPanelId) => void;
   onChangeTool: (mode: ActiveToolMode) => void;
   onHarvestAll: () => void;
+  onFeedAllAnimals?: () => void;
+  onPlantAllEmpty?: (cropId: string) => void;
 }
 
 const PILL_CLS =
@@ -55,8 +73,12 @@ export default function CoupleFarmHud({
   stealthRemainSec,
   workerRemainSec,
   readyCount,
+  hungryCount = 0,
+  emptyPlotCount = 0,
   readyQuestCount,
   readyAchCount,
+  unreadMailCount = 0,
+  pendingOrderCount = 0,
   toolMode,
   toastMsg,
   onToggleVisiting,
@@ -68,11 +90,17 @@ export default function CoupleFarmHud({
   onOpenPanel,
   onChangeTool,
   onHarvestAll,
+  onFeedAllAnimals,
+  onPlantAllEmpty,
+  nowMs,
 }: CoupleFarmHudProps) {
   const [tray, setTray] = useState<'seed' | 'deco' | null>(null);
   const lvCfg = getLevelConfig(myFarm.level || 0);
   const xpNeeded = Math.max(40, lvCfg.expToNext);
   const xpPct = Math.min(100, Math.round(((myFarm.exp || 0) / xpNeeded) * 100));
+  const inflationMult = getInflationMultiplier(myFarm, nowMs);
+  const marketCond = getMarketCondition(nowMs);
+  const houseDef = getHouseDefenseBonus(myFarm.buildings?.house || 1);
 
   const wedFund = wedding?.fundDiamonds || 0;
   const wedGoal = wedding?.goalDiamonds || 25;
@@ -119,6 +147,29 @@ export default function CoupleFarmHud({
             <span>{FARM_WEATHER[weather].label.split(' ')[0]}</span>
             <span className="hidden sm:inline">{FARM_WEATHER[weather].label.slice(FARM_WEATHER[weather].label.indexOf(' ') + 1)}</span>
           </span>
+          {(inflationMult > 1 || marketCond.id !== 'normal') && (
+            <span
+              className={`hidden md:inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-xl text-[10px] font-black ${
+                marketCond.id === 'crash'
+                  ? 'bg-rose-100 text-rose-800'
+                  : inflationMult >= 1.3
+                  ? 'bg-orange-100 text-orange-800'
+                  : 'bg-amber-100 text-amber-900'
+              }`}
+              title={`${marketCond.label} (${marketCond.desc}) • Vật giá x${inflationMult}`}
+            >
+              <span>{marketCond.id === 'crash' ? '📉' : '📈'}</span>
+              <span>x{inflationMult}</span>
+            </span>
+          )}
+          {houseDef.chance > 0 && (
+            <span
+              className="hidden lg:inline-flex items-center px-1.5 py-0.5 rounded-xl bg-indigo-100 text-indigo-800 text-[10px] font-black"
+              title={houseDef.label}
+            >
+              {houseDef.label}
+            </span>
+          )}
         </div>
 
         <div className="pointer-events-auto flex items-center gap-1 flex-wrap">
@@ -190,6 +241,26 @@ export default function CoupleFarmHud({
             <span className="hidden sm:inline">Hội Tết</span>
           </button>
 
+          {/* Nút Hòm Thư & Đơn Hàng Yêu Cầu */}
+          <button
+            type="button"
+            onClick={() => onOpenPanel('mailbox')}
+            className={`relative px-2 py-1 rounded-2xl border-2 text-[10.5px] font-black shadow-md flex items-center gap-0.5 cursor-pointer ${
+              unreadMailCount > 0
+                ? 'border-blue-600 bg-blue-50 text-blue-800'
+                : 'border-amber-700/80 bg-amber-50/95 text-blue-800'
+            }`}
+            title="Hòm Thư Thông Báo & Đơn Đặt Hàng VIP Lợi Nhuận Cao"
+          >
+            <span>💌</span>
+            <span className="hidden xs:inline">Thư</span>
+            {(unreadMailCount > 0 || pendingOrderCount > 0) && (
+              <span className="px-1 rounded-full bg-rose-500 text-white text-[9px] font-black leading-tight">
+                {unreadMailCount > 0 ? unreadMailCount : pendingOrderCount}
+              </span>
+            )}
+          </button>
+
           {/* Nút Đám Cưới Thành Thân */}
           <button
             type="button"
@@ -242,24 +313,76 @@ export default function CoupleFarmHud({
         </div>
       </div>
 
-      {/* TOAST / THÔNG BÁO CHẾ ĐỘ ĐẶT CÔNG TRÌNH */}
+      {/* TOAST / THÔNG BÁO CHẾ ĐỘ ĐẶT CÔNG TRÌNH & GIEO HẠT */}
       {(toastMsg || toolMode.kind !== 'inspect') && (
-        <div className="pointer-events-none relative z-20 mx-auto mt-1 px-3 py-1 rounded-2xl border-2 border-amber-700/80 bg-amber-50/95 text-amber-950 text-[11px] font-extrabold shadow-md whitespace-nowrap">
-          {toastMsg
-            ? toastMsg
-            : toolMode.kind === 'place_structure'
-            ? `🔨 Chạm vào ô cỏ trống để xây & đặt ${FARM_STRUCTURES[toolMode.structureId as keyof typeof FARM_STRUCTURES]?.name || 'công trình'}`
-            : toolMode.kind === 'move_structure'
-            ? '🔄 Chạm vào ô cỏ trống để dời công trình tới vị trí mới'
-            : toolMode.kind === 'move_plot'
-            ? `🟫 Chạm vào ô cỏ trống để dời Ô Đất #${toolMode.plotIndex + 1}`
-            : toolMode.kind === 'move_building'
-            ? '🏗️ Chạm vào bãi cỏ để đặt lại công trình'
-            : toolMode.kind === 'place_deco'
-            ? '🎀 Chạm vào bãi cỏ để đặt đồ trang trí'
-            : toolMode.kind === 'plant'
-            ? `🌱 Đã chọn giống ${FARM_CROPS[toolMode.cropId as keyof typeof FARM_CROPS]?.name || 'cây'} — Chạm chuẩn vào ô đất trống (🌱) để gieo!`
-            : '🌱 Chạm vào luống đất để gieo hạt'}
+        <div className="pointer-events-auto relative z-20 mx-auto mt-1 px-3 py-1 rounded-2xl border-2 border-amber-700/80 bg-amber-50/95 text-amber-950 text-[11px] font-extrabold shadow-md flex items-center gap-2 whitespace-nowrap max-w-[95vw] overflow-x-auto no-scrollbar">
+          <span>
+            {toastMsg
+              ? toastMsg
+              : toolMode.kind === 'place_structure'
+              ? `🔨 Chạm vào ô cỏ trống để xây & đặt ${FARM_STRUCTURES[toolMode.structureId as keyof typeof FARM_STRUCTURES]?.name || 'công trình'}`
+              : toolMode.kind === 'move_structure'
+              ? '🔄 Chạm vào ô cỏ trống để dời công trình tới vị trí mới'
+              : toolMode.kind === 'move_plot'
+              ? `🟫 Chạm cỏ trống đặt Ô Đất ${toolMode.plotIndex + 1}`
+              : toolMode.kind === 'move_building'
+              ? '🏗️ Chạm vào bãi cỏ để đặt lại công trình'
+              : toolMode.kind === 'place_deco'
+              ? '🎀 Chạm vào bãi cỏ để đặt đồ trang trí'
+              : toolMode.kind === 'plant'
+              ? `🌱 Giống: ${FARM_CROPS[toolMode.cropId as keyof typeof FARM_CROPS]?.name || 'cây'} — Chạm chuẩn vào ô đất trống!`
+              : '🌱 Chạm vào luống đất để gieo hạt'}
+          </span>
+          {toolMode.kind === 'plant' && (() => {
+            const cropCfg = FARM_CROPS[toolMode.cropId as keyof typeof FARM_CROPS];
+            const ownedSeeds = myFarm.items?.[`seed_${toolMode.cropId}`] || 0;
+            return (
+              <div className="flex items-center gap-1.5">
+                <span className="text-emerald-900 font-black">
+                  ✋ Đang cầm: {cropCfg?.icon} {cropCfg?.name} (Còn {ownedSeeds} hạt)
+                </span>
+                {emptyPlotCount > 0 && ownedSeeds > 0 && onPlantAllEmpty && (
+                  <button
+                    type="button"
+                    onClick={() => onPlantAllEmpty(toolMode.cropId)}
+                    className="px-2 py-0.5 rounded-lg bg-amber-500 hover:bg-amber-600 text-white text-[10px] font-black cursor-pointer shrink-0"
+                  >
+                    🌾 Gieo Đầy ({Math.min(emptyPlotCount, ownedSeeds)} ô)
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => setTray('seed')}
+                  className="px-2 py-0.5 rounded-lg bg-emerald-600 text-white text-[10px] font-black cursor-pointer shrink-0"
+                >
+                  Đổi hạt
+                </button>
+              </div>
+            );
+          })()}
+          {toolMode.kind === 'animal' && (() => {
+            const aCfg = FARM_ANIMALS[toolMode.animalId as keyof typeof FARM_ANIMALS];
+            const ownedBabies = myFarm.items?.[`baby_${toolMode.animalId}`] || 0;
+            return (
+              <div className="flex items-center gap-1.5">
+                <span className="text-amber-950 font-black">
+                  ✋ Đang cầm: {aCfg?.icon} {aCfg?.name} giống (Còn {ownedBabies} con) — Chạm &quot;+ Thú&quot; để thả!
+                </span>
+              </div>
+            );
+          })()}
+          {toolMode.kind !== 'inspect' && (
+            <button
+              type="button"
+              onClick={() => {
+                onChangeTool({ kind: 'inspect' });
+                setTray(null);
+              }}
+              className="px-2 py-0.5 rounded-lg bg-rose-500 text-white text-[10px] font-black cursor-pointer shrink-0"
+            >
+              Xong
+            </button>
+          )}
         </div>
       )}
 
@@ -267,8 +390,31 @@ export default function CoupleFarmHud({
       <div className="pointer-events-none relative z-20 px-2 sm:px-4 pb-1.5 sm:pb-2 flex flex-col items-center gap-1.5 select-none">
         {tray && !isVisiting && (
           <div className={`pointer-events-auto ${PILL_CLS} p-1.5 max-w-md w-full flex items-center gap-1.5 overflow-x-auto no-scrollbar`}>
-            {tray === 'seed' &&
-              Object.values(FARM_CROPS).map((c) => {
+            {tray === 'seed' && (() => {
+              const ownedSeedsList = Object.values(FARM_CROPS).filter(
+                (c) => (myFarm.items?.[`seed_${c.id}`] || 0) > 0
+              );
+              if (ownedSeedsList.length === 0) {
+                return (
+                  <div className="w-full flex items-center justify-between gap-2 px-2 py-0.5">
+                    <span className="text-[11px] font-extrabold text-amber-900">
+                      🌱 Trong Kho hết hạt giống! Hãy mua hạt từ Cửa Hàng nhé.
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setTray(null);
+                        onOpenPanel('shop');
+                      }}
+                      className="shrink-0 px-3 py-1 rounded-xl bg-amber-500 hover:bg-amber-600 text-white text-[10.5px] font-black cursor-pointer"
+                    >
+                      🛒 Mua Hạt Giống
+                    </button>
+                  </div>
+                );
+              }
+              return ownedSeedsList.map((c) => {
+                const count = myFarm.items?.[`seed_${c.id}`] || 0;
                 const lockedByLv = (myFarm.level || 0) < (c.minLevel || 0);
                 const locked = lockedByLv || (myFarm.buildings?.garden || 1) < c.minGardenLv;
                 const active = toolMode.kind === 'plant' && toolMode.cropId === c.id;
@@ -291,12 +437,13 @@ export default function CoupleFarmHud({
                   >
                     <FarmSpriteIcon id={getCropSpriteById(c.id)} className="w-4 h-4" />
                     <span className="font-bold">{c.name}</span>
-                    <span className="text-[10px] opacity-80">
-                      {lockedByLv ? `Lv.${c.minLevel}` : `${c.seedCost}g`}
+                    <span className="px-1.5 py-0.2 rounded-full bg-emerald-100 text-emerald-800 text-[9.5px] font-black">
+                      x{count}
                     </span>
                   </button>
                 );
-              })}
+              });
+            })()}
 
             {tray === 'deco' &&
               Object.values(FARM_DECORATIONS).map((d) => {
@@ -319,7 +466,7 @@ export default function CoupleFarmHud({
           </div>
         )}
 
-        {(tetMode || (!isVisiting && readyCount > 0) || toolMode.kind !== 'inspect') && (
+        {(tetMode || (!isVisiting && (readyCount > 0 || hungryCount > 0)) || toolMode.kind !== 'inspect') && (
           <div className="pointer-events-auto flex items-center gap-1.5 flex-wrap justify-center">
             {tetMode && (
               <button
@@ -338,6 +485,15 @@ export default function CoupleFarmHud({
               >
                 <Sparkles className="w-3.5 h-3.5" />
                 <span>Thu Hết ({readyCount})</span>
+              </button>
+            )}
+            {!isVisiting && hungryCount > 0 && onFeedAllAnimals && (
+              <button
+                type="button"
+                onClick={onFeedAllAnimals}
+                className="rounded-2xl border-2 border-lime-800 bg-gradient-to-b from-lime-500 to-emerald-600 text-white px-3 py-1 text-[11px] font-black shadow-md flex items-center gap-1 whitespace-nowrap cursor-pointer hover:scale-105 transition"
+              >
+                <span>🌽 Cho Ăn Hết ({hungryCount})</span>
               </button>
             )}
             {toolMode.kind !== 'inspect' && (

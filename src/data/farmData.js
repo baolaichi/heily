@@ -25,7 +25,7 @@ export const LEVEL_CONFIGS = [
     rewardDiamonds: 2,
     rewardRep: 8,
     rewardItem: { id: 'fertilizer', qty: 1 },
-    unlocksText: 'Mở Ô Đất #3 • Mở Chuồng Gà & Lò Mổ sơ chế • Kho 60 món',
+    unlocksText: 'Mở Ô Đất 3 • Chuồng Gà & Lò Mổ • Kho 60 món',
   },
   {
     level: 2,
@@ -35,7 +35,7 @@ export const LEVEL_CONFIGS = [
     rewardDiamonds: 3,
     rewardRep: 15,
     rewardItem: { id: 'invis_cloak', qty: 1 },
-    unlocksText: 'Mở Ô Đất #4 • Dâu Tây & Heo Hồng • Mở khóa PvP Đột Nhập & Phòng Thủ!',
+    unlocksText: 'Mở Ô Đất 4 • Dâu Tây & Heo • Đột Nhập & Phòng Thủ',
   },
   {
     level: 3,
@@ -45,7 +45,7 @@ export const LEVEL_CONFIGS = [
     rewardDiamonds: 4,
     rewardRep: 25,
     rewardItem: { id: 'guard_dog', qty: 1 },
-    unlocksText: 'Mở Chuồng #2 & Bò Sữa • Bánh Ngô & Nước Ép Dâu • 🐕 Chó Giữ Nhà',
+    unlocksText: 'Mở Chuồng 2 & Bò Sữa • Bánh Ngô & Nước Dâu • 🐕 Chó Giữ Nhà',
   },
   {
     level: 4,
@@ -55,7 +55,7 @@ export const LEVEL_CONFIGS = [
     rewardDiamonds: 6,
     rewardRep: 40,
     rewardItem: { id: 'meat_decoy', qty: 1 },
-    unlocksText: 'Mở Ô Đất #5 • Đào Tiên Hồng • Bít Tết Wagyu & Combo Đặc Biệt',
+    unlocksText: 'Mở Ô Đất 5 • Đào Tiên • Bít Tết & Combo Đặc Biệt',
   },
   {
     level: 5,
@@ -65,7 +65,7 @@ export const LEVEL_CONFIGS = [
     rewardDiamonds: 8,
     rewardRep: 60,
     rewardItem: { id: 'invis_cloak', qty: 2 },
-    unlocksText: 'Mở Ô Đất #6 & Ngỗng Hoàng Kim • Dưa Hoàng Kim • Kho mở rộng tối đa!',
+    unlocksText: 'Mở Ô Đất 6 & Ngỗng Vàng • Dưa Hoàng Kim • Kho tối đa',
   },
 ];
 
@@ -104,10 +104,10 @@ export const FARM_CROPS = {
     id: 'sticky_rice',
     name: 'Lúa Nếp Thơm',
     icon: '🌾',
-    seedCost: 10,
+    seedCost: 18,
     sellPrice: 48,
-    harvestQty: 2, // Thu 2 bó gạo nếp mỗi vụ để gói Bánh Chưng!
-    growSeconds: 3600, // Tối thiểu 1 tiếng!
+    harvestQty: 2,
+    growSeconds: 3600,
     exp: 36,
     minLevel: 0,
     minGardenLv: 1,
@@ -118,10 +118,10 @@ export const FARM_CROPS = {
     id: 'scallion',
     name: 'Hành Lá Mỡ Hành',
     icon: '🧅',
-    seedCost: 8,
+    seedCost: 14,
     sellPrice: 38,
     harvestQty: 2,
-    growSeconds: 3600, // 1 tiếng
+    growSeconds: 3600,
     exp: 30,
     minLevel: 0,
     minGardenLv: 1,
@@ -132,10 +132,10 @@ export const FARM_CROPS = {
     id: 'mung_bean',
     name: 'Đậu Xanh Bùi',
     icon: '🫘',
-    seedCost: 14,
+    seedCost: 26,
     sellPrice: 66,
     harvestQty: 2,
-    growSeconds: 4800, // 1 tiếng 20 phút
+    growSeconds: 4800,
     exp: 48,
     minLevel: 0,
     minGardenLv: 1,
@@ -146,10 +146,10 @@ export const FARM_CROPS = {
     id: 'wheat',
     name: 'Ngô Vàng',
     icon: '🌽',
-    seedCost: 12,
+    seedCost: 22,
     sellPrice: 56,
-    harvestQty: 2, // Thu 2 trái mỗi lần để dùng làm thức ăn/bột hoặc bán!
-    growSeconds: 4200, // 1 tiếng 10 phút
+    harvestQty: 2,
+    growSeconds: 4200,
     exp: 42,
     minLevel: 0,
     minGardenLv: 1,
@@ -160,10 +160,10 @@ export const FARM_CROPS = {
     id: 'carrot',
     name: 'Cà Rốt Giòn',
     icon: '🥕',
-    seedCost: 24,
+    seedCost: 42,
     sellPrice: 115,
     harvestQty: 2,
-    growSeconds: 5400, // 1 tiếng 30 phút
+    growSeconds: 5400,
     exp: 60,
     minLevel: 0,
     minGardenLv: 1,
@@ -174,10 +174,10 @@ export const FARM_CROPS = {
     id: 'strawberry',
     name: 'Dâu Tây Mọng',
     icon: '🍓',
-    seedCost: 55,
+    seedCost: 95,
     sellPrice: 245,
     harvestQty: 2,
-    growSeconds: 7200, // 2 tiếng
+    growSeconds: 7200,
     exp: 95,
     minLevel: 2,
     minGardenLv: 1,
@@ -188,10 +188,10 @@ export const FARM_CROPS = {
     id: 'golden_peach',
     name: 'Đào Tiên Hồng',
     icon: '🍑',
-    seedCost: 115,
+    seedCost: 210,
     sellPrice: 480,
     harvestQty: 2,
-    growSeconds: 10800, // 3 tiếng
+    growSeconds: 10800,
     exp: 150,
     minLevel: 4,
     minGardenLv: 2,
@@ -202,10 +202,10 @@ export const FARM_CROPS = {
     id: 'diamond_melon',
     name: 'Dưa Hoàng Kim',
     icon: '🍈',
-    seedCost: 220,
+    seedCost: 420,
     sellPrice: 920,
     harvestQty: 2,
-    growSeconds: 14400, // 4 tiếng
+    growSeconds: 14400,
     exp: 240,
     minLevel: 5,
     minGardenLv: 3,
@@ -220,8 +220,8 @@ export const FARM_ANIMALS = {
     name: 'Gà Ta Mái Mơ',
     icon: '🐔',
     buyCost: 45,
-    feedCostGold: 10,
-    growSeconds: 7200, // 2 tiếng lớn (lâu hơn cây trồng)
+    feedCostGold: 28,
+    growSeconds: 7200,
     minLevel: 1,
     minBarnLv: 1,
     meatOnly: false,
@@ -229,7 +229,7 @@ export const FARM_ANIMALS = {
     byproductName: 'Trứng Gà Sạch',
     byproductIcon: '🥚',
     byproductPrice: 95,
-    byproductCooldownSec: 5400, // 1 tiếng 30 phút đẻ trứng
+    byproductCooldownSec: 5400,
     slaughterProductId: 'roast_chicken',
     exp: 75,
     color: '#fef08a',
@@ -238,12 +238,12 @@ export const FARM_ANIMALS = {
     id: 'pig',
     name: 'Heo Hồng Lấy Thịt',
     icon: '🐷',
-    buyCost: 110,
-    feedCostGold: 22,
-    growSeconds: 10800, // 3 tiếng trưởng thành xuất chuồng
+    buyCost: 185,
+    feedCostGold: 55,
+    growSeconds: 10800,
     minLevel: 2,
     minBarnLv: 1,
-    meatOnly: true, // Thu hoạch thịt xong sẽ mất heo khỏi chuồng!
+    meatOnly: true,
     byproductId: 'raw_pork',
     byproductName: 'Thịt Heo Tươi',
     byproductIcon: '🥩',
@@ -257,9 +257,9 @@ export const FARM_ANIMALS = {
     id: 'cow',
     name: 'Bò Sữa Hà Lan',
     icon: '🐄',
-    buyCost: 240,
-    feedCostGold: 40,
-    growSeconds: 14400, // 4 tiếng
+    buyCost: 450,
+    feedCostGold: 82,
+    growSeconds: 14400,
     minLevel: 3,
     minBarnLv: 2,
     meatOnly: false,
@@ -267,7 +267,7 @@ export const FARM_ANIMALS = {
     byproductName: 'Sữa Bò Tươi',
     byproductIcon: '🥛',
     byproductPrice: 280,
-    byproductCooldownSec: 9000, // 2 tiếng 30 phút
+    byproductCooldownSec: 9000,
     slaughterProductId: 'wagyu_steak',
     exp: 190,
     color: '#f8fafc',
@@ -276,9 +276,9 @@ export const FARM_ANIMALS = {
     id: 'golden_goose',
     name: 'Ngỗng Hoàng Kim',
     icon: '🦢',
-    buyCost: 460,
-    feedCostGold: 70,
-    growSeconds: 21600, // 6 tiếng
+    buyCost: 1350,
+    feedCostGold: 165,
+    growSeconds: 21600,
     minLevel: 5,
     minBarnLv: 3,
     meatOnly: false,
@@ -286,7 +286,7 @@ export const FARM_ANIMALS = {
     byproductName: 'Trứng Ngỗng Vàng',
     byproductIcon: '🪙',
     byproductPrice: 520,
-    byproductCooldownSec: 14400, // 4 tiếng
+    byproductCooldownSec: 14400,
     slaughterProductId: 'royal_goose',
     exp: 320,
     color: '#fde047',
@@ -295,9 +295,9 @@ export const FARM_ANIMALS = {
     id: 'sheep',
     name: 'Cừu Bông Đáng Yêu',
     icon: '🐑',
-    buyCost: 165,
-    feedCostGold: 28,
-    growSeconds: 10800, // 3 tiếng
+    buyCost: 290,
+    feedCostGold: 64,
+    growSeconds: 10800,
     minLevel: 2,
     minBarnLv: 1,
     meatOnly: false,
@@ -305,7 +305,7 @@ export const FARM_ANIMALS = {
     byproductName: 'Len Cừu Mềm',
     byproductIcon: '🧶',
     byproductPrice: 210,
-    byproductCooldownSec: 7200, // 2 tiếng
+    byproductCooldownSec: 7200,
     slaughterProductId: 'lamb_roast',
     exp: 135,
     color: '#fef3c7',
@@ -314,9 +314,9 @@ export const FARM_ANIMALS = {
     id: 'goat',
     name: 'Dê Núi Sạch',
     icon: '🐐',
-    buyCost: 210,
-    feedCostGold: 32,
-    growSeconds: 12600, // 3 tiếng 30 phút
+    buyCost: 380,
+    feedCostGold: 74,
+    growSeconds: 12600,
     minLevel: 3,
     minBarnLv: 2,
     meatOnly: false,
@@ -324,7 +324,7 @@ export const FARM_ANIMALS = {
     byproductName: 'Sữa Dê Tươi',
     byproductIcon: '🥛',
     byproductPrice: 250,
-    byproductCooldownSec: 7200, // 2 tiếng
+    byproductCooldownSec: 7200,
     slaughterProductId: 'lamb_roast',
     exp: 160,
     color: '#e2e8f0',
@@ -406,7 +406,17 @@ export const FARM_PRODUCTS = {
     sourceAnimal: 'golden_goose',
     category: 'meat',
   },
-  // Chuỗi chế biến thực phẩm (Phần VII GDD: Ngô/Cà rốt/Dâu/Sữa/Thịt -> Món ăn giá trị cao)
+  // Chuỗi chế biến thực phẩm (Phần VII GDD: Gạo/Ngô/Cà rốt/Dâu/Sữa/Thịt -> Món ăn giá trị cao)
+  sticky_rice_corn: {
+    id: 'sticky_rice_corn',
+    name: 'Xôi Bắp Lúa Nếp',
+    icon: '🍙',
+    sellPrice: 145,
+    processSec: 25,
+    minLevel: 0,
+    category: 'combo',
+    ingredients: { sticky_rice: 1, wheat: 1 },
+  },
   corn_bread: {
     id: 'corn_bread',
     name: 'Bánh Ngô Trứng Nướng',
@@ -504,6 +514,15 @@ export const FARM_WEATHER = {
   sunny: { id: 'sunny', label: '☀️ Nắng Ấm', desc: 'Thời tiết thuận lợi tiêu chuẩn', growMult: 1.0, fineBonus: 0 },
   rainy: { id: 'rainy', label: '🌧️ Mưa Xuân', desc: 'Tự làm ẩm đất • Cây mọc nhanh hơn 20%!', growMult: 0.8, fineBonus: 0.1 },
   breeze: { id: 'breeze', label: '🍃 Gió Mát', desc: 'Nông sản dễ đạt Hảo Hạng (+20% Fine/Premium)!', growMult: 0.95, fineBonus: 0.2 },
+  storm: { id: 'storm', label: '⛈️ Bão Giông', desc: 'Cây chậm 35% • dễ dập nát mất 1 sản lượng nếu không tưới tiêu!', growMult: 1.35, fineBonus: -0.25 },
+  drought: { id: 'drought', label: '🔥 Hạn Hán', desc: 'Khô hạn +50% thời gian • cây chưa tưới dễ mất chất & rớt giá!', growMult: 1.5, fineBonus: -0.3 },
+};
+
+export const MARKET_CONDITIONS = {
+  normal: { id: 'normal', label: '⚖️ Ổn Định', costMult: 1.0, sellMult: 1.0, desc: 'Thị trường cân bằng.' },
+  inflation: { id: 'inflation', label: '🔥 Bão Vật Giá', costMult: 1.45, sellMult: 1.05, desc: 'Vật tư & xây dựng tăng +45%!' },
+  crash: { id: 'crash', label: '📉 Khủng Hoảng', costMult: 1.25, sellMult: 0.62, desc: 'Nông sản thô rớt giá -38%! Bán ngay dễ LỖ VỐN!' },
+  boom: { id: 'boom', label: '📈 Sốt Giá', costMult: 1.15, sellMult: 1.3, desc: 'Thương lái thu mua +30%!' },
 };
 
 export const PLAYER_SPECIALTIES = {
@@ -650,56 +669,100 @@ export const BUILDING_CONFIGS = {
     id: 'house',
     name: 'Nhà Ở Chính',
     icon: '🏡',
-    maxLevel: 4,
-    levelNames: ['Nhà Gỗ Tân Thủ', 'Nhà Gỗ Ấm Cúng', 'Biệt Thự Vườn Đôi', 'Lâu Đài Tỷ Phú'],
-    upgradeCosts: [0, 140, 380, 920],
+    maxLevel: 7,
+    levelNames: [
+      'Nhà Gỗ Tân Thủ',
+      'Nhà Gạch Mái Ngói',
+      'Biệt Thự Hàng Rào Gỗ',
+      'Biệt Thự Tường Đá',
+      'Dinh Thự Pháo Đài',
+      'Lâu Đài Thành Trì',
+      'Cung Điện Hoàng Kim',
+    ],
+    upgradeCosts: [0, 320, 880, 2100, 4600, 8800, 15500],
     benefits: [
-      'Khởi đầu Lv.0-1 • Sức chứa kho chuẩn',
-      'Nâng cấp Mở Rộng Kho (+60 chỗ) & Mái Ấm',
-      'Mở khóa thêm Ô Đất & +120 chỗ Kho',
-      'Giảm 20% thời gian mọi cây trồng & thú nuôi!',
+      'Nhà khởi đầu • Sức chứa kho chuẩn',
+      '+55 Kho • Sân đá trước nhà',
+      '+110 Kho • Hàng rào gỗ bảo vệ (+12% chặn trộm)',
+      '+165 Kho • Tường rào đá bảo vệ (+22% chặn trộm)',
+      '+220 Kho • Tường pháo đài + 2 tháp canh (+35% chặn trộm)',
+      '+275 Kho • Lâu đài 4 tháp (+45% chặn trộm • -15% thời gian)',
+      '+330 Kho • Cung điện Hoàng Kim (+60% chặn trộm • -25% thời gian!)',
     ],
   },
   garden: {
     id: 'garden',
     name: 'Khu Vườn Trồng',
     icon: '🌱',
-    maxLevel: 4,
-    levelNames: ['Vườn Đất Mộc', 'Vườn Cà Rốt Xanh', 'Vườn Cây Ăn Quả', 'Vườn Hoàng Kim'],
-    upgradeCosts: [0, 130, 360, 860],
+    maxLevel: 7,
+    levelNames: [
+      'Vườn Đất Mộc',
+      'Vườn Cà Rốt Xanh',
+      'Vườn Cây Ăn Quả',
+      'Vườn Hoàng Kim',
+      'Vườn Nhà Kính',
+      'Vườn Nhiệt Đới',
+      'Vườn Thần Tiên',
+    ],
+    upgradeCosts: [0, 280, 760, 1800, 3900, 7400, 13200],
     benefits: [
-      'Tốc độ chuẩn • Trồng Ngô & Cà Rốt',
+      'Tốc độ chuẩn • Trồng Lúa, Ngô & Cà Rốt',
       'Tốc độ +15% • Mở khóa Đào Tiên 🍑',
-      'Tốc độ +30% • Mở khóa Dưa Hoàng Kim 🍈',
-      'Tốc độ +45% & 25% cơ hội thu hoạch x2!',
+      'Tốc độ +28% • Mở khóa Dưa Hoàng Kim 🍈',
+      'Tốc độ +38% & 25% thu hoạch x2!',
+      'Tốc độ +46% & 35% thu hoạch x2!',
+      'Tốc độ +54% & +15% nông sản Thượng Hạng!',
+      'Tốc độ +62% & 50% cơ hội thu hoạch x2!',
     ],
   },
   barn: {
     id: 'barn',
     name: 'Trang Trại Chăn Nuôi',
     icon: '🐄',
-    maxLevel: 4,
-    levelNames: ['Chuồng Nhỏ', 'Chuồng Mái Đỏ', 'Trang Trại Lớn', 'Trang Trại Hoàng Kim'],
-    upgradeCosts: [0, 160, 440, 1020],
+    maxLevel: 7,
+    levelNames: [
+      'Chuồng Nhỏ',
+      'Chuồng Mái Đỏ',
+      'Trang Trại Lớn',
+      'Trang Trại Hoàng Kim',
+      'Phân Khu Độc Quyền',
+      'Hợp Tác Xã VIP',
+      'Đế Chế Chăn Nuôi',
+    ],
+    upgradeCosts: [0, 340, 920, 2200, 4800, 9000, 16000],
     benefits: [
       'Chăn nuôi Gà & Heo cơ bản',
       'Mở Chuồng 3 • Tốc độ +15% • Mở Bò Sữa 🐄',
       'Mở Chuồng 4 • Tốc độ +25% • Mở Ngỗng Vàng 🦢',
-      'Tốc độ nuôi +40% & giảm 30% phí thức ăn',
+      'Tốc độ +35% & giảm 30% phí thức ăn',
+      'Tốc độ +45% & mở rộng đàn thú Chuồng VIP',
+      'Tốc độ +52% & giảm 40% phí thức ăn',
+      'Tốc độ +60% & tối đa sản lượng chăn nuôi!',
     ],
   },
   slaughterhouse: {
     id: 'slaughterhouse',
     name: 'Lò Mổ & Bếp Chế Biến',
     icon: '🔪',
-    maxLevel: 4,
-    levelNames: ['Bếp Sơ Chế', 'Lò Mổ Gạch Đỏ', 'Xưởng Thịt Sạch', 'Bếp Thượng Hạng'],
-    upgradeCosts: [0, 180, 480, 1080],
+    maxLevel: 7,
+    levelNames: [
+      'Bếp Sơ Chế',
+      'Lò Mổ Gạch Đỏ',
+      'Xưởng Thịt Sạch',
+      'Bếp Thượng Hạng',
+      'Nhà Máy Thực Phẩm',
+      'Tổ Hợp 5 Sao',
+      'Bếp Hoàng Gia',
+    ],
+    upgradeCosts: [0, 360, 980, 2350, 5100, 9600, 17000],
     benefits: [
       '1 khay chế biến • Mở Bánh Ngô, Gà Quay',
       '2 khay song song • Giá thịt +15%',
-      '3 khay song song • Mở Nước Ép & Combo +30% giá',
-      '4 khay song song • Tốc độ x2 & +45% giá bán!',
+      '3 khay song song • Combo +30% giá',
+      '4 khay song song • Tốc độ +38% & +45% giá bán!',
+      '5 khay song song • Tốc độ +48% & +60% giá bán!',
+      '5 khay song song • Tốc độ +56% & +75% giá bán!',
+      '6 khay song song • Tốc độ +64% & +95% giá bán!',
     ],
   },
 };
@@ -810,27 +873,27 @@ export const FARM_DECORATIONS = {
 
 // Danh mục toàn bộ Công Trình & Cảnh Quan người chơi tự xây (có thời gian thi công thực tế)
 export const FARM_STRUCTURES = {
-  barn: { id: 'barn', spriteId: 'kho_chua', name: 'Chuồng Gia Súc', costGold: 60, buildTimeSec: 60, minLevel: 0, limit: 1, category: 'production', unlocksBuilding: 'barn', benefit: 'Mở khu nuôi Gà, Heo, Cừu, Bò, Ngỗng' },
-  slaughterhouse: { id: 'slaughterhouse', spriteId: 'lo_mo', name: 'Lò Mổ & Bếp Chế Biến', costGold: 90, buildTimeSec: 90, minLevel: 1, limit: 1, category: 'production', unlocksBuilding: 'slaughterhouse', benefit: 'Mở dây chuyền làm thịt, bánh & combo' },
-  bakery: { id: 'bakery', spriteId: 'lo_banh', name: 'Tiệm Bánh Ngọt Nông Trại', costGold: 145, buildTimeSec: 110, minLevel: 1, limit: 1, category: 'production', benefit: 'Chạm mở Bếp & giảm 10% thời gian nấu ăn' },
-  banh_chung_pot: { id: 'banh_chung_pot', spriteId: 'mam_co_tet', name: 'Nồi Bánh Chưng Đôi Ta', costGold: 40, buildTimeSec: 30, minLevel: 0, limit: 1, category: 'couple', benefit: 'Co-op 2 máy cùng nấu Bánh Chưng Hoàng Kim & châm củi!' },
-  firework_workshop: { id: 'firework_workshop', spriteId: 'xuong_phao', name: 'Xưởng Chế Pháo Tết', costGold: 55, buildTimeSec: 45, minLevel: 0, limit: 1, category: 'couple', benefit: 'Chế pháo Trái Tim / Rồng Vàng & đốt đồng bộ cả 2 máy!' },
-  couple_swing: { id: 'couple_swing', spriteId: 'tinh_iu', name: 'Xích Đu Hẹn Hò Đôi', costGold: 75, buildTimeSec: 45, minLevel: 0, minIntimacy: 20, limit: 2, category: 'couple', benefit: 'Mở khóa ở 20💖 Ăn Ý • Xích đu hoa hồng chuyển động!' },
-  couple_gazebo: { id: 'couple_gazebo', spriteId: 'giai_tri', name: 'Chòi Gỗ Hẹn Hò Bên Sông', costGold: 105, buildTimeSec: 90, minLevel: 0, minIntimacy: 40, limit: 1, category: 'couple', benefit: 'Mở khóa ở 40💖 Ăn Ý • Thắp sáng đèn lồng lãng mạn!' },
-  fountain: { id: 'fountain', spriteId: 'dai_phun_nuoc', name: 'Đài Phun Nước Đôi Ta', costGold: 135, buildTimeSec: 80, minLevel: 1, limit: 2, category: 'couple', benefit: '+15⭐ Danh tiếng • Điểm check-in lãng mạn' },
-  koi_pond: { id: 'koi_pond', spriteId: 'ho_ca_koi', name: 'Hồ Cá Koi Hoa Sen', costGold: 160, buildTimeSec: 95, minLevel: 2, limit: 2, category: 'deco', benefit: '+12⭐ Danh tiếng • Đèn tre tỏa sáng ban đêm' },
-  shop_stall: { id: 'shop_stall', spriteId: 'cua_hang', name: 'Sạp Bán Hàng Đôi Ta', costGold: 50, buildTimeSec: 40, minLevel: 0, limit: 1, category: 'economy', benefit: 'Chạm mở Chợ • +5⭐ Danh tiếng khi xây' },
-  tool_shed: { id: 'tool_shed', spriteId: 'kho_nong', name: 'Nhà Kho Nông Cụ', costGold: 85, buildTimeSec: 75, minLevel: 1, limit: 1, category: 'economy', bonusStorage: 45, benefit: 'Tăng thêm +45 sức chứa Kho hàng!' },
-  silo: { id: 'silo', spriteId: 'coi_xay', name: 'Tháp Chứa Lúa Silo', costGold: 120, buildTimeSec: 110, minLevel: 2, limit: 1, category: 'economy', bonusStorage: 60, benefit: 'Tăng thêm +60 sức chứa Kho hàng!' },
-  well: { id: 'well', spriteId: 'gieng', name: 'Giếng Nước Tưới Tiêu', costGold: 45, buildTimeSec: 35, minLevel: 0, limit: 1, category: 'utility', benefit: 'Giảm 10% thời gian cây mọc khi đặt trên sân' },
-  windmill: { id: 'windmill', spriteId: 'nong_truong', name: 'Cối Xay Gió Nông Trường', costGold: 140, buildTimeSec: 120, minLevel: 2, limit: 1, category: 'production', benefit: 'Tăng tốc chế biến bếp thêm 15%' },
-  feed_mill: { id: 'feed_mill', spriteId: 'coi_xay', name: 'Nhà Máy Thức Ăn Gia Súc', costGold: 95, buildTimeSec: 70, minLevel: 1, limit: 1, category: 'production', benefit: 'Ép 2 Ngô + 1 Lúa thành 3 Túi Cám cho thú ăn!' },
-  truck_depot: { id: 'truck_depot', spriteId: 'cua_hang', name: 'Trạm Xe Tải Giao Hàng', costGold: 110, buildTimeSec: 80, minLevel: 1, limit: 1, category: 'economy', benefit: '+12% Vàng thưởng khi giao Hợp Đồng Xe Tải!' },
-  generator: { id: 'generator', spriteId: 'may_phat', name: 'Trạm Phát Điện', costGold: 150, buildTimeSec: 120, minLevel: 2, limit: 1, category: 'utility', benefit: 'Cung cấp điện sáng rực cho đèn ban đêm' },
-  villa_house: { id: 'villa_house', spriteId: 'nha_vua', name: 'Biệt Thự Sân Vườn', costGold: 210, buildTimeSec: 85, minLevel: 4, limit: 2, category: 'couple', bonusStorage: 35, benefit: 'Xây thêm nhà nghỉ dưỡng (+35 Kho • +12⭐ Danh tiếng)' },
-  mansion_house: { id: 'mansion_house', spriteId: 'nha_lon', name: 'Dinh Thự Đế Chế', costGold: 420, buildTimeSec: 120, minLevel: 8, limit: 1, category: 'couple', bonusStorage: 80, benefit: 'Dinh thự nguy nga cho cặp đôi đại gia (+80 Kho • +25⭐)' },
-  warehouse_hub: { id: 'warehouse_hub', spriteId: 'kho_nong', name: 'Trung Tâm Kho Vận', costGold: 260, buildTimeSec: 90, minLevel: 6, limit: 1, category: 'economy', bonusStorage: 100, benefit: 'Kho tổng công suất lớn (+100 sức chứa Kho!)' },
-  mgmt_office: { id: 'mgmt_office', spriteId: 'nha_vua', name: 'Văn Phòng Quản Lý', costGold: 320, buildTimeSec: 120, minLevel: 10, limit: 1, category: 'economy', benefit: 'Mở rộng quy mô tuyển dụng Nông dân & Quản gia (Lv.10+)' },
+  barn: { id: 'barn', spriteId: 'kho_chua', name: 'Chuồng Gia Súc', costGold: 95, buildTimeSec: 60, minLevel: 0, limit: 1, category: 'production', unlocksBuilding: 'barn', benefit: 'Mở khu nuôi Gà, Heo, Cừu, Bò, Ngỗng' },
+  slaughterhouse: { id: 'slaughterhouse', spriteId: 'lo_mo', name: 'Lò Mổ & Bếp Chế Biến', costGold: 185, buildTimeSec: 90, minLevel: 1, limit: 1, category: 'production', unlocksBuilding: 'slaughterhouse', benefit: 'Mở dây chuyền làm thịt, bánh & combo' },
+  bakery: { id: 'bakery', spriteId: 'lo_banh', name: 'Tiệm Bánh Ngọt Nông Trại', costGold: 320, buildTimeSec: 110, minLevel: 1, limit: 1, category: 'production', benefit: 'Chạm mở Bếp & giảm 10% thời gian nấu ăn' },
+  banh_chung_pot: { id: 'banh_chung_pot', spriteId: 'mam_co_tet', name: 'Nồi Bánh Chưng Đôi Ta', costGold: 85, buildTimeSec: 30, minLevel: 0, limit: 1, category: 'couple', benefit: 'Co-op 2 máy cùng nấu Bánh Chưng Hoàng Kim & châm củi!' },
+  firework_workshop: { id: 'firework_workshop', spriteId: 'xuong_phao', name: 'Xưởng Chế Pháo Tết', costGold: 110, buildTimeSec: 45, minLevel: 0, limit: 1, category: 'couple', benefit: 'Chế pháo Trái Tim / Rồng Vàng & đốt đồng bộ cả 2 máy!' },
+  couple_swing: { id: 'couple_swing', spriteId: 'tinh_iu', name: 'Xích Đu Hẹn Hò Đôi', costGold: 165, buildTimeSec: 45, minLevel: 0, minIntimacy: 20, limit: 2, category: 'couple', benefit: 'Mở khóa ở 20💖 Ăn Ý • Xích đu hoa hồng chuyển động!' },
+  couple_gazebo: { id: 'couple_gazebo', spriteId: 'giai_tri', name: 'Chòi Gỗ Hẹn Hò Bên Sông', costGold: 240, buildTimeSec: 90, minLevel: 0, minIntimacy: 40, limit: 1, category: 'couple', benefit: 'Mở khóa ở 40💖 Ăn Ý • Thắp sáng đèn lồng lãng mạn!' },
+  fountain: { id: 'fountain', spriteId: 'dai_phun_nuoc', name: 'Đài Phun Nước Đôi Ta', costGold: 290, buildTimeSec: 80, minLevel: 1, limit: 2, category: 'couple', benefit: '+15⭐ Danh tiếng • Điểm check-in lãng mạn' },
+  koi_pond: { id: 'koi_pond', spriteId: 'ho_ca_koi', name: 'Hồ Cá Koi Hoa Sen', costGold: 360, buildTimeSec: 95, minLevel: 2, limit: 2, category: 'deco', benefit: '+12⭐ Danh tiếng • Đèn tre tỏa sáng ban đêm' },
+  shop_stall: { id: 'shop_stall', spriteId: 'cua_hang', name: 'Sạp Bán Hàng Đôi Ta', costGold: 95, buildTimeSec: 40, minLevel: 0, limit: 1, category: 'economy', benefit: 'Chạm mở Chợ • +5⭐ Danh tiếng khi xây' },
+  tool_shed: { id: 'tool_shed', spriteId: 'kho_nong', name: 'Nhà Kho Nông Cụ', costGold: 220, buildTimeSec: 75, minLevel: 1, limit: 1, category: 'economy', bonusStorage: 45, benefit: 'Tăng thêm +45 sức chứa Kho hàng!' },
+  silo: { id: 'silo', spriteId: 'coi_xay', name: 'Tháp Chứa Lúa Silo', costGold: 340, buildTimeSec: 110, minLevel: 2, limit: 1, category: 'economy', bonusStorage: 60, benefit: 'Tăng thêm +60 sức chứa Kho hàng!' },
+  well: { id: 'well', spriteId: 'gieng', name: 'Giếng Nước Tưới Tiêu', costGold: 90, buildTimeSec: 35, minLevel: 0, limit: 1, category: 'utility', benefit: 'Giảm 10% thời gian cây mọc khi đặt trên sân' },
+  windmill: { id: 'windmill', spriteId: 'nong_truong', name: 'Cối Xay Gió Nông Trường', costGold: 380, buildTimeSec: 120, minLevel: 2, limit: 1, category: 'production', benefit: 'Tăng tốc chế biến bếp thêm 15%' },
+  feed_mill: { id: 'feed_mill', spriteId: 'coi_xay', name: 'Nhà Máy Thức Ăn Gia Súc', costGold: 240, buildTimeSec: 70, minLevel: 1, limit: 1, category: 'production', benefit: 'Ép 2 Ngô + 1 Lúa thành 3 Túi Cám cho thú ăn!' },
+  truck_depot: { id: 'truck_depot', spriteId: 'cua_hang', name: 'Trạm Xe Tải Giao Hàng', costGold: 290, buildTimeSec: 80, minLevel: 1, limit: 1, category: 'economy', benefit: '+12% Vàng thưởng khi giao Hợp Đồng Xe Tải!' },
+  generator: { id: 'generator', spriteId: 'may_phat', name: 'Trạm Phát Điện', costGold: 380, buildTimeSec: 120, minLevel: 2, limit: 1, category: 'utility', benefit: 'Cung cấp điện sáng rực cho đèn ban đêm' },
+  villa_house: { id: 'villa_house', spriteId: 'nha_vua', name: 'Biệt Thự Sân Vườn', costGold: 620, buildTimeSec: 85, minLevel: 4, limit: 2, category: 'couple', bonusStorage: 45, benefit: 'Xây thêm nhà nghỉ dưỡng (+45 Kho • +12⭐ Danh tiếng)' },
+  mansion_house: { id: 'mansion_house', spriteId: 'nha_lon', name: 'Dinh Thự Đế Chế', costGold: 1450, buildTimeSec: 120, minLevel: 8, limit: 1, category: 'couple', bonusStorage: 90, benefit: 'Dinh thự nguy nga cho cặp đôi đại gia (+90 Kho • +25⭐)' },
+  warehouse_hub: { id: 'warehouse_hub', spriteId: 'kho_nong', name: 'Trung Tâm Kho Vận', costGold: 780, buildTimeSec: 90, minLevel: 6, limit: 1, category: 'economy', bonusStorage: 110, benefit: 'Kho tổng công suất lớn (+110 sức chứa Kho!)' },
+  mgmt_office: { id: 'mgmt_office', spriteId: 'nha_vua', name: 'Văn Phòng Quản Lý', costGold: 920, buildTimeSec: 120, minLevel: 10, limit: 1, category: 'economy', benefit: 'Mở rộng quy mô tuyển dụng Nông dân & Quản gia (Lv.10+)' },
   mailbox: { id: 'mailbox', spriteId: 'hom_thu', name: 'Hộp Thư Nông Trại', costGold: 30, buildTimeSec: 25, minLevel: 0, limit: 1, category: 'couple', benefit: '+5⭐ Danh tiếng • Điểm nhận thư tình yêu' },
   love_gate: { id: 'love_gate', spriteId: 'le_duong', name: 'Lễ Đường Hoa Hồng', costGold: 130, buildTimeSec: 100, minLevel: 1, limit: 1, category: 'couple', benefit: 'Sân khấu thảm đỏ tổ chức Đám Cưới Thành Thân!' },
   welcome_arch: { id: 'welcome_arch', spriteId: 'cong_tinh_yeu', name: 'Cổng Chào Tình Yêu', costGold: 95, buildTimeSec: 65, minLevel: 0, limit: 1, category: 'couple', benefit: '+8⭐ Danh tiếng • Cổng gỗ đón khách đầu ngõ' },
@@ -893,7 +956,7 @@ export const LAND_EXPANSION_TIERS = [
     bonusStorage: 40,
     extraPlots: 2,
     extraBarns: 1,
-    desc: 'Mở rộng bản đồ 18×18 • +2 Ô Đất (#7,#8) • +1 Ô Chuồng • Xây thêm nhiều nhà!',
+    desc: 'Bản đồ 18×18 • +2 Ô Đất (7, 8) • +1 Ô Chuồng • Xây thêm nhiều nhà',
   },
   {
     tier: 2,
@@ -905,7 +968,7 @@ export const LAND_EXPANSION_TIERS = [
     bonusStorage: 75,
     extraPlots: 4,
     extraBarns: 1,
-    desc: 'Mở rộng bản đồ 22×22 • +4 Ô Đất (#9,#10) • +75 Kho • Mở khóa xây cụm nhiều nhà!',
+    desc: 'Bản đồ 22×22 • +4 Ô Đất (9, 10) • +75 Kho • Xây cụm nhiều nhà',
   },
   {
     tier: 3,
@@ -928,30 +991,13 @@ export function getMapGridSize(landTier = 0) {
 
 export function getEffectiveStructureLimit(structureId, playerLevel = 0, landTier = 0) {
   const cfg = FARM_STRUCTURES[structureId];
-  if (!cfg) return 1;
-  const baseLimit = Number(cfg.limit || 1);
+  if (!cfg) return 10;
+  // Mọi công trình/nhà đều được xây nhiều lần từ Level 0; mở rộng map & lên cấp tăng thêm giới hạn!
+  const baseLimit = Math.max(10, Number(cfg.limit || 10));
   const lv = Math.max(0, Number(playerLevel || 0));
   const tier = Math.max(0, Number(landTier || 0));
-
-  // Các công trình đặc biệt Co-op chỉ nên giữ 1-2 cái cho gọn
-  if (structureId === 'banh_chung_pot' || structureId === 'love_gate' || structureId === 'welcome_arch') {
-    return baseLimit;
-  }
-
-  const lvBonus = lv >= 12 ? 3 : lv >= 8 ? 2 : lv >= 4 ? 1 : 0;
-  const isDecoOrHouse =
-    cfg.category === 'deco' ||
-    structureId === 'villa_house' ||
-    structureId === 'mansion_house' ||
-    structureId === 'fountain' ||
-    structureId === 'koi_pond' ||
-    structureId === 'flower_cart' ||
-    structureId === 'campfire';
-
-  if (isDecoOrHouse) {
-    return baseLimit + tier * 2 + lvBonus;
-  }
-  return baseLimit + tier + Math.floor(lvBonus / 2);
+  const lvBonus = lv >= 12 ? 6 : lv >= 8 ? 4 : lv >= 4 ? 2 : 0;
+  return baseLimit + tier * 4 + lvBonus;
 }
 
 export const MANAGEMENT_LEVEL_TIERS = [
@@ -1246,6 +1292,37 @@ export function generateSupplyContracts(seedStr = '', nowMs = Date.now()) {
 
 export const WEDDING_GOAL_DIAMONDS = 25;
 
+export const WEDDING_THEMES = {
+  royal_red: { id: 'royal_red', name: 'Đỏ Son Truyền Thống', icon: '🧧', carpetTop: '#fb7185', carpetMid: '#e11d48', carpetBot: '#9f1239' },
+  sakura_pink: { id: 'sakura_pink', name: 'Vườn Đào Mộng Mơ', icon: '🌸', carpetTop: '#fbcfe8', carpetMid: '#ec4899', carpetBot: '#be185d' },
+  golden_empire: { id: 'golden_empire', name: 'Hoàng Gia Kim Cương', icon: '👑', carpetTop: '#fef08a', carpetMid: '#eab308', carpetBot: '#a16207' },
+};
+
+export const WEDDING_RING_TIERS = [
+  { level: 1, name: 'Nhẫn Bạc Giao Duyên', icon: '💍', costDiamonds: 0, sellBonusPct: 10, upkeepDiscount: 0, growSpeedBonus: 0, fineBonus: 0, desc: '+10% giá bán mọi nông sản & mở Tiệc Mừng Hỷ' },
+  { level: 2, name: 'Nhẫn Vàng Phu Thê', icon: '💛', costDiamonds: 6, sellBonusPct: 15, upkeepDiscount: 0.15, growSpeedBonus: 0, fineBonus: 0, desc: '+15% giá bán • Giảm 15% thuế bảo trì trang trại' },
+  { level: 3, name: 'Nhẫn Ngọc Bích Uyên Ương', icon: '💚', costDiamonds: 12, sellBonusPct: 20, upkeepDiscount: 0.2, growSpeedBonus: 0.08, fineBonus: 0.15, desc: '+20% giá bán • +15% tỷ lệ Hảo Hạng & +8% tốc độ' },
+  { level: 4, name: 'Nhẫn Hồng Ngọc Bất Diệt', icon: '💖', costDiamonds: 20, sellBonusPct: 28, upkeepDiscount: 0.25, growSpeedBonus: 0.15, fineBonus: 0.2, desc: '+28% giá bán • Giảm 15% thời gian trồng & nuôi!' },
+  { level: 5, name: 'Nhẫn Kim Cương Trăm Năm', icon: '💎', costDiamonds: 35, sellBonusPct: 38, upkeepDiscount: 0.35, growSpeedBonus: 0.22, fineBonus: 0.28, desc: '+38% giá bán toàn diện • Hào quang Đế Chế vĩnh cửu!' },
+];
+
+export function getWeddingBuffs(wedding) {
+  if (!wedding || !wedding.married) {
+    return { level: 0, name: 'Chưa kết hôn', icon: '💍', sellMult: 1, upkeepMult: 1, growMult: 1, fineBonus: 0 };
+  }
+  const rLv = Math.max(1, Math.min(5, Number(wedding.ringLevel || 1)));
+  const tier = WEDDING_RING_TIERS[rLv - 1] || WEDDING_RING_TIERS[0];
+  return {
+    level: rLv,
+    name: tier.name,
+    icon: tier.icon,
+    sellMult: 1 + tier.sellBonusPct / 100,
+    upkeepMult: Math.max(0.5, 1 - tier.upkeepDiscount),
+    growMult: Math.max(0.65, 1 - tier.growSpeedBonus),
+    fineBonus: tier.fineBonus,
+  };
+}
+
 export const COUPLE_LANDMARKS = [
   { pageId: 'home', title: 'Đài Đếm Ngày Yêu', short: 'Đếm Ngày', icon: '💖', gx: 1, gy: 1, color: '#f43f5e' },
   { pageId: 'locket', title: 'Tiệm Ảnh Locket', short: 'Locket', icon: '📸', gx: 12, gy: 1, color: '#ec4899' },
@@ -1272,7 +1349,7 @@ export const DEFAULT_BUILDING_POSITIONS = {
 };
 
 export function getWarehouseCapacity(level = 0, houseLv = 1, placedStructures = [], nowMs = Date.now(), landTier = 0) {
-  const base = 35 + Math.max(0, Number(level)) * 25 + Math.max(0, Number(houseLv) - 1) * 40;
+  const base = 35 + Math.max(0, Number(level)) * 25 + Math.max(0, Number(houseLv) - 1) * 55;
   const tierCfg = LAND_EXPANSION_TIERS[Math.max(0, Math.min(LAND_EXPANSION_TIERS.length - 1, Math.floor(Number(landTier || 0))))];
   const tierBonus = tierCfg?.bonusStorage || 0;
   const structBonus = (placedStructures || []).reduce((acc, st) => {
@@ -1281,6 +1358,56 @@ export function getWarehouseCapacity(level = 0, houseLv = 1, placedStructures = 
     return acc + (cfg?.bonusStorage || 0);
   }, 0);
   return base + tierBonus + structBonus;
+}
+
+export function getHouseDefenseBonus(houseLv = 1) {
+  const lv = Math.max(1, Number(houseLv || 1));
+  if (lv >= 7) return { chance: 0.6, label: '🛡️ Cung Điện (60%)' };
+  if (lv === 6) return { chance: 0.45, label: '🛡️ Thành Trì (45%)' };
+  if (lv === 5) return { chance: 0.35, label: '🛡️ Pháo Đài (35%)' };
+  if (lv === 4) return { chance: 0.22, label: '🛡️ Tường Đá (22%)' };
+  if (lv === 3) return { chance: 0.12, label: '🪵 Hàng Rào (12%)' };
+  return { chance: 0, label: '' };
+}
+
+export function getMarketCondition(nowMs = Date.now()) {
+  const slot = Math.floor(nowMs / (5 * 60 * 1000)) % 4;
+  if (slot === 1) return MARKET_CONDITIONS.inflation;
+  if (slot === 2) return MARKET_CONDITIONS.crash;
+  if (slot === 3) return MARKET_CONDITIONS.boom;
+  return MARKET_CONDITIONS.normal;
+}
+
+export function getInflationMultiplier(farm, nowMs = Date.now()) {
+  if (!farm || typeof farm !== 'object') return 1;
+  const lv = Math.max(0, Number(farm.level || 0));
+  const extraStructs = Math.max(0, (farm.placedStructures || []).length - 2);
+  // Tân thủ Lv.0-1 giữ x1.0 chuẩn; từ Lv.2 hoặc mở rộng nhiều công trình bắt đầu leo thang vật giá + thị trường!
+  if (lv <= 1 && extraStructs <= 1) return 1.0;
+  const b = farm.buildings || {};
+  const bSum =
+    Number(b.house || 1) + Number(b.garden || 1) + Number(b.barn || 1) + Number(b.slaughterhouse || 1) - 4;
+  const tier = Math.max(0, Number(farm.landTier || 0));
+  const market = getMarketCondition(nowMs);
+  const rawMult = 1 + lv * 0.08 + bSum * 0.05 + tier * 0.15 + extraStructs * 0.03 + (market.costMult - 1);
+  return Math.round(Math.min(3.5, Math.max(1.0, rawMult)) * 100) / 100;
+}
+
+export function getScaledCost(baseCost = 0, inflationMult = 1) {
+  return Math.max(1, Math.round(Number(baseCost || 0) * Math.max(1, Number(inflationMult || 1))));
+}
+
+export function getFarmUpkeepCost(farm) {
+  if (!farm || typeof farm !== 'object') return 0;
+  const lv = Math.max(0, Number(farm.level || 0));
+  const extraStructs = Math.max(0, (farm.placedStructures || []).length - 2);
+  const b = farm.buildings || {};
+  const bExtra = Math.max(
+    0,
+    Number(b.house || 1) + Number(b.garden || 1) + Number(b.barn || 1) + Number(b.slaughterhouse || 1) - 4
+  );
+  if (lv === 0 && extraStructs === 0 && bExtra === 0) return 0;
+  return Math.round(lv * 18 + extraStructs * 22 + bExtra * 28);
 }
 
 export function getInventoryTotalUnits(inventory = {}) {
@@ -1300,7 +1427,7 @@ export function getMaxPlotsByLand(landTier = 0, houseLevel = 1, playerLevel = 0)
 
 export function getNextPlotCost(currentOwnedCount = 2) {
   const extraIdx = Math.max(0, Number(currentOwnedCount || 2) - 2);
-  return 45 + extraIdx * 35;
+  return 45 + extraIdx * 95;
 }
 
 export function getUnlockedPlotCount(houseLevel = 1, playerLevel = 0, landTier = 0, extraPlotsBought = 0) {
@@ -1320,30 +1447,35 @@ export function getUnlockedBarnCount(barnLevel = 1, playerLevel = 0, landTier = 
 }
 
 export function getSlaughterSlotCount(slaughterLv = 1) {
-  return Math.min(4, Math.max(1, Number(slaughterLv || 1)));
+  const lv = Math.max(1, Number(slaughterLv || 1));
+  if (lv >= 7) return 6;
+  if (lv >= 5) return 5;
+  return Math.min(4, lv);
 }
 
 export function getSpeedMultiplier(buildings, type) {
-  const houseBonus = (buildings?.house || 1) >= 4 ? 0.2 : 0;
-  const lv = buildings?.[type] || 1;
+  const hLv = Number(buildings?.house || 1);
+  const houseBonus = hLv >= 7 ? 0.25 : hLv >= 6 ? 0.15 : hLv >= 4 ? 0.1 : 0;
+  const lv = Number(buildings?.[type] || 1);
   if (type === 'garden') {
-    const gMap = [0, 0, 0.15, 0.3, 0.45];
-    return Math.max(0.4, 1 - (gMap[Math.min(4, lv)] || 0) - houseBonus);
+    const gMap = [0, 0, 0.15, 0.28, 0.38, 0.46, 0.54, 0.62];
+    return Math.max(0.28, 1 - (gMap[Math.min(7, lv)] || 0) - houseBonus);
   }
   if (type === 'barn') {
-    const bMap = [0, 0, 0.15, 0.25, 0.4];
-    return Math.max(0.4, 1 - (bMap[Math.min(4, lv)] || 0) - houseBonus);
+    const bMap = [0, 0, 0.15, 0.25, 0.35, 0.45, 0.52, 0.6];
+    return Math.max(0.28, 1 - (bMap[Math.min(7, lv)] || 0) - houseBonus);
   }
   if (type === 'slaughterhouse') {
-    const sMap = [1, 1, 0.85, 0.7, 0.5];
-    return sMap[Math.min(4, lv)] || 1;
+    const sMap = [1, 1, 0.85, 0.72, 0.62, 0.52, 0.44, 0.36];
+    return sMap[Math.min(7, lv)] || 0.36;
   }
   return 1;
 }
 
 export function getMeatPriceBonusMultiplier(slaughterLv = 1) {
-  const map = [1, 1, 1.15, 1.3, 1.45];
-  return map[Math.min(4, Math.max(1, slaughterLv))] || 1;
+  const lv = Math.max(1, Number(slaughterLv || 1));
+  const map = [1, 1, 1.15, 1.3, 1.45, 1.6, 1.75, 1.95];
+  return map[Math.min(7, lv)] || 1.95;
 }
 
 function createDefaultFarmBase(role = 'boy') {
@@ -1361,6 +1493,7 @@ function createDefaultFarmBase(role = 'boy') {
     officeLv: 1,
     staff: [],
     lastPayrollAt: now,
+    lastUpkeepAt: now,
     businessModel: 'agriculture',
     automationMode: 'manual',
     businessPlan: {
@@ -1428,6 +1561,8 @@ function createDefaultFarmBase(role = 'boy') {
     qualityStock: {},
     items: {
       fertilizer: 1,
+      seed_scallion: 2,
+      seed_sticky_rice: 1,
       guard_dog: 0,
       mud_trap: 0,
       meat_decoy: 0,
@@ -1462,6 +1597,18 @@ function createDefaultFarmBase(role = 'boy') {
     },
     claimedQuests: {},
     claimedDailyQuests: {},
+    ordersDate: todayStr,
+    specialOrders: generateDailySpecialOrders(0, todayStr, now),
+    mailbox: [
+      {
+        uid: `mail_welcome_${now}`,
+        kind: 'order_new',
+        title: '📬 Đợt Đơn Hàng VIP Hôm Nay Đã Tới!',
+        body: 'Có 5 đơn đặt hàng lợi nhuận cực cao vừa gửi về nông trại. Hãy chọn Chấp nhận hoặc Từ chối (lưu ý: đơn đã nhận nếu không hoàn thành đúng hạn sẽ bị phạt Gold & Kim cương!).',
+        timestamp: now,
+        read: false,
+      },
+    ],
     txHistory: [
       {
         uid: `tx_init_${now}`,
@@ -1481,6 +1628,30 @@ export function createDefaultFarm(role = 'boy') {
 }
 
 export function getFarmGoodInfo(goodId) {
+  if (typeof goodId === 'string' && goodId.startsWith('seed_')) {
+    const cid = goodId.slice(5);
+    if (FARM_CROPS[cid]) {
+      return {
+        id: goodId,
+        name: `Hạt ${FARM_CROPS[cid].name}`,
+        icon: FARM_CROPS[cid].icon,
+        sellPrice: FARM_CROPS[cid].seedCost,
+        kind: 'seed',
+      };
+    }
+  }
+  if (typeof goodId === 'string' && goodId.startsWith('baby_')) {
+    const aid = goodId.slice(5);
+    if (FARM_ANIMALS[aid]) {
+      return {
+        id: goodId,
+        name: `${FARM_ANIMALS[aid].name} giống`,
+        icon: FARM_ANIMALS[aid].icon,
+        sellPrice: FARM_ANIMALS[aid].buyCost,
+        kind: 'baby_animal',
+      };
+    }
+  }
   if (FARM_CROPS[goodId]) {
     return {
       id: goodId,
@@ -1552,10 +1723,89 @@ export function generateTradeContracts(seedStr = '') {
   ];
 }
 
+export function generateDailySpecialOrders(playerLevel = 0, dateStr = '', nowMs = Date.now()) {
+  const s = dateStr || new Date(nowMs).toISOString().slice(0, 10);
+  let hash = 0;
+  for (let i = 0; i < s.length; i++) hash = (hash * 31 + s.charCodeAt(i)) % 997;
+
+  const lvBonus = Math.max(0, Number(playerLevel || 0));
+  const pool = [
+    {
+      clientName: 'Bà Mai Thương Lái',
+      clientAvatar: '👩‍🌾',
+      title: 'Đơn Thu Mua Xôi Bắp & Lúa Nếp Tươi',
+      reqs: { sticky_rice: 2, sticky_rice_corn: 1 },
+      rewardGold: 360 + lvBonus * 20,
+      rewardDiamonds: 2,
+      rewardRep: 20,
+      penaltyGold: 90,
+      penaltyDiamonds: 1,
+      durationSec: 2700, // 45 phút
+    },
+    {
+      clientName: 'Ông Thành Nhà Cám',
+      clientAvatar: '🧔',
+      title: 'Đơn Nhập Khẩn Ngô Vàng & Đậu Xanh',
+      reqs: { wheat: 3, mung_bean: 2 },
+      rewardGold: 480 + lvBonus * 25,
+      rewardDiamonds: 2,
+      rewardRep: 24,
+      penaltyGold: 120,
+      penaltyDiamonds: 1,
+      durationSec: 3600, // 1 tiếng
+    },
+    {
+      clientName: 'Cô Hạnh Tiệm Bánh',
+      clientAvatar: '🧁',
+      title: 'Đơn Đặc Biệt Cho Tiệm Bánh Phố Cổ',
+      reqs: { carrot: 2, corn_bread: 1, egg: 1 },
+      rewardGold: 860 + lvBonus * 35,
+      rewardDiamonds: 3,
+      rewardRep: 35,
+      penaltyGold: 220,
+      penaltyDiamonds: 2,
+      durationSec: 4500, // 1g 15p
+    },
+    {
+      clientName: 'Anh Minh Nhà Hàng',
+      clientAvatar: '👨‍🍳',
+      title: 'Đơn Thực Phẩm Tươi Cao Cấp VIP',
+      reqs: { raw_pork: 1, butter: 1, strawberry: 2 },
+      rewardGold: 1680 + lvBonus * 45,
+      rewardDiamonds: 4,
+      rewardRep: 50,
+      penaltyGold: 420,
+      penaltyDiamonds: 2,
+      durationSec: 5400, // 1g 30p
+    },
+    {
+      clientName: 'Cô Lan Siêu Thị GreenMart',
+      clientAvatar: '🛒',
+      title: 'Đơn Siêu Thị Tiệc Hoàng Kim Siêu Lợi Nhuận',
+      reqs: { banh_chung: 1, honey: 1, fabric: 1 },
+      rewardGold: 3250 + lvBonus * 60,
+      rewardDiamonds: 6,
+      rewardRep: 85,
+      penaltyGold: 680,
+      penaltyDiamonds: 3,
+      durationSec: 7200, // 2 tiếng
+    },
+  ];
+
+  return pool.map((o, idx) => ({
+    uid: `ord_${s}_${(hash + idx) % 99}_${idx}`,
+    ...o,
+    createdAt: nowMs,
+    status: 'pending',
+  }));
+}
+
 export function getWeatherByClock(nowMs = Date.now()) {
-  const slot = Math.floor(nowMs / (8 * 60 * 1000)) % 3;
+  const slot = Math.floor(nowMs / (6 * 60 * 1000)) % 5;
   if (slot === 1) return 'rainy';
   if (slot === 2) return 'breeze';
+  if (slot === 3) return 'storm';
+  if (slot === 4) return 'drought';
   return 'sunny';
 }
 
@@ -1573,6 +1823,12 @@ export function createInitialFarmWorld() {
       girlContributed: 0,
       married: false,
       marriedAt: 0,
+      theme: 'royal_red',
+      boyVow: 'Nguyện cùng em xây nông trại trọn đời!',
+      girlVow: 'Nguyện bên anh sớm hôm hạnh phúc!',
+      ringLevel: 1,
+      partyCount: 0,
+      lastPartyAt: 0,
     },
     coopBanhChung: {
       status: 'idle',
@@ -1643,6 +1899,11 @@ export function normalizeFarm(raw, role = 'boy') {
       ? raw.claimedDailyQuests
       : {};
 
+  const ordersNeedRefresh = raw.ordersDate !== todayStr || !Array.isArray(raw.specialOrders);
+  const nextOrders = ordersNeedRefresh
+    ? generateDailySpecialOrders(Number(raw.level ?? 0), todayStr, Date.now())
+    : raw.specialOrders;
+
   return {
     ...def,
     ...raw,
@@ -1688,7 +1949,11 @@ export function normalizeFarm(raw, role = 'boy') {
     dailyQuestStats: dailyQ,
     claimedQuests: raw.claimedQuests && typeof raw.claimedQuests === 'object' ? raw.claimedQuests : {},
     claimedDailyQuests: claimedDaily,
+    ordersDate: todayStr,
+    specialOrders: nextOrders,
+    mailbox: Array.isArray(raw.mailbox) ? raw.mailbox.slice(0, 30) : def.mailbox,
     txHistory: Array.isArray(raw.txHistory) ? raw.txHistory.slice(0, 20) : def.txHistory,
+    lastUpkeepAt: Number(raw.lastUpkeepAt || Date.now()),
   };
 }
 

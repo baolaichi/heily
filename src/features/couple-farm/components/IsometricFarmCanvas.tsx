@@ -7,14 +7,13 @@ import {
   FireworkStyle,
   SceneInteractTarget,
   WeatherKind,
+  WeddingState,
 } from '../../../types/game';
 import {
   FireworkParticle,
   FloatingEmote,
   FootprintMark,
   HitTargetBox,
-  ISO_TILE_H,
-  ISO_TILE_W,
   TetPetal,
   WeddingCeremonyRenderState,
   gridToIso,
@@ -44,6 +43,7 @@ interface IsometricFarmCanvasProps {
   isNight: boolean;
   tetMode: boolean;
   isMarried: boolean;
+  wedding?: WeddingState;
   weather?: WeatherKind;
   coopBanhChung?: CoopBanhChungState;
   onInteract: (target: SceneInteractTarget) => void;
@@ -66,6 +66,7 @@ const IsometricFarmCanvas = forwardRef<IsoCanvasHandle, IsometricFarmCanvasProps
       isNight,
       tetMode,
       isMarried,
+      wedding,
       weather = 'sunny',
       coopBanhChung,
       onInteract,
@@ -88,6 +89,7 @@ const IsometricFarmCanvas = forwardRef<IsoCanvasHandle, IsometricFarmCanvasProps
       isNight,
       tetMode,
       isMarried,
+      wedding,
       weather,
       coopBanhChung,
       onInteract,
@@ -106,6 +108,7 @@ const IsometricFarmCanvas = forwardRef<IsoCanvasHandle, IsometricFarmCanvasProps
         isNight,
         tetMode,
         isMarried,
+        wedding,
         weather,
         coopBanhChung,
         onInteract,
@@ -123,6 +126,7 @@ const IsometricFarmCanvas = forwardRef<IsoCanvasHandle, IsometricFarmCanvasProps
       isNight,
       tetMode,
       isMarried,
+      wedding,
       weather,
       coopBanhChung,
       onInteract,
@@ -317,8 +321,11 @@ const IsometricFarmCanvas = forwardRef<IsoCanvasHandle, IsometricFarmCanvasProps
 
       syncCanvasSize();
       if (st.width < 640) {
-        st.zoom = 0.72;
-        st.targetZoom = 0.72;
+        st.zoom = 0.8;
+        st.targetZoom = 0.8;
+      } else {
+        st.zoom = 1.02;
+        st.targetZoom = 1.02;
       }
 
       const ro = new ResizeObserver(syncCanvasSize);
@@ -344,6 +351,7 @@ const IsometricFarmCanvas = forwardRef<IsoCanvasHandle, IsometricFarmCanvasProps
       };
 
       let pointerDown = false;
+      let activePointerId: number | null = null;
       let didPan = false;
       let startClientX = 0;
       let startClientY = 0;
@@ -352,7 +360,10 @@ const IsometricFarmCanvas = forwardRef<IsoCanvasHandle, IsometricFarmCanvasProps
       let lastPinchDist = 0;
 
       const handlePointerDown = (e: PointerEvent) => {
+        if (e.target !== canvas) return;
+        if (activePointerId !== null && activePointerId !== e.pointerId) return;
         pointerDown = true;
+        activePointerId = e.pointerId;
         didPan = false;
         startClientX = e.clientX;
         startClientY = e.clientY;
@@ -372,7 +383,7 @@ const IsometricFarmCanvas = forwardRef<IsoCanvasHandle, IsometricFarmCanvasProps
         if (b.diamond) {
           const hw = Math.max(1, b.diamond.w / 2);
           const hh = Math.max(1, b.diamond.h / 2);
-          const inDiamond = Math.abs(wx - b.diamond.cx) / hw + Math.abs(wy - b.diamond.cy) / hh <= 1.02;
+          const inDiamond = Math.abs(wx - b.diamond.cx) / hw + Math.abs(wy - b.diamond.cy) / hh <= 1.0;
           if (inDiamond) return true;
         }
         return b.maxX >= b.minX && b.maxY >= b.minY && wx >= b.minX && wx <= b.maxX && wy >= b.minY && wy <= b.maxY;
@@ -387,7 +398,7 @@ const IsometricFarmCanvas = forwardRef<IsoCanvasHandle, IsometricFarmCanvasProps
           gy: Math.max(0, Math.min(gs - 1, Math.round(gridPt.gy))),
         };
 
-        if (!pointerDown) return;
+        if (!pointerDown || e.pointerId !== activePointerId) return;
         const totalDist = Math.hypot(e.clientX - startClientX, e.clientY - startClientY);
         if (!didPan && totalDist > 10) {
           didPan = true;
@@ -408,15 +419,31 @@ const IsometricFarmCanvas = forwardRef<IsoCanvasHandle, IsometricFarmCanvasProps
 
       const handlePointerCancel = () => {
         pointerDown = false;
+        activePointerId = null;
         didPan = false;
       };
 
       const handlePointerUp = (e: PointerEvent) => {
-        if (!pointerDown) return;
+        if (!pointerDown || (activePointerId !== null && e.pointerId !== activePointerId)) return;
         const wasPan = didPan;
         pointerDown = false;
+        activePointerId = null;
         didPan = false;
         if (wasPan) return;
+
+        // Chặn sự kiện `click` trễ (ghost click) ngay tại cùng tọa độ chạm để tránh tự bấm nhầm nút trong modal/popup vừa bật lên!
+        const tapX = e.clientX;
+        const tapY = e.clientY;
+        const suppressGhostClick = (clickEvt: MouseEvent) => {
+          window.removeEventListener('click', suppressGhostClick, true);
+          if (clickEvt.target === canvas || clickEvt.detail === 0) return;
+          if (Math.hypot(clickEvt.clientX - tapX, clickEvt.clientY - tapY) <= 28) {
+            clickEvt.preventDefault();
+            clickEvt.stopPropagation();
+          }
+        };
+        window.addEventListener('click', suppressGhostClick, true);
+        window.setTimeout(() => window.removeEventListener('click', suppressGhostClick, true), 380);
 
         const { wx, wy } = screenToWorld(e.clientX, e.clientY);
         const { isStealthActive: stealthNow, toolMode: modeNow } = propsRef.current;
@@ -449,7 +476,7 @@ const IsometricFarmCanvas = forwardRef<IsoCanvasHandle, IsometricFarmCanvasProps
 
         const sortedBoxes = [...st.hitBoxes].sort((a, b) => b.sortDepth - a.sortDepth);
 
-        // Khi đang chọn hạt giống gieo hạt: ưu tiên tuyệt đối bắt trúng ô đất trồng cây (dù cạnh cây/nhân vật)
+        // Khi đang chọn hạt giống gieo hạt: bắt chuẩn xác bên trong hình thoi ô đất (không gieo bừa ra ngoài)
         if (modeNow.kind === 'plant') {
           const plotHit = sortedBoxes.find(
             (b) => b.payload.type === 'plot' && hitTestBox(b, wx, wy)
@@ -458,18 +485,21 @@ const IsometricFarmCanvas = forwardRef<IsoCanvasHandle, IsometricFarmCanvasProps
             propsRef.current.onInteract(plotHit.payload);
             return;
           }
-          // Dự phòng thêm: khớp tâm ô gần nhất nếu chạm sát viền ngoài 1-2px
-          const snapPlot = sortedBoxes.find((b) => {
-            if (b.payload.type !== 'plot' || !b.diamond) return false;
-            return (
-              Math.abs(wx - b.diamond.cx) <= ISO_TILE_W * 0.55 &&
-              Math.abs(wy - b.diamond.cy) <= ISO_TILE_H * 0.55
-            );
-          });
-          if (snapPlot && snapPlot.payload.type === 'plot') {
-            propsRef.current.onInteract(snapPlot.payload);
+          propsRef.current.onInteract({ type: 'ground', gx, gy });
+          return;
+        }
+
+        // Khi đang cầm con giống thả chuồng: chỉ bắt trúng ô chuồng thú (+ Thú), không bấm nhầm nhà/công trình lân cận
+        if (modeNow.kind === 'animal') {
+          const animalHit = sortedBoxes.find(
+            (b) => b.payload.type === 'animal' && hitTestBox(b, wx, wy)
+          );
+          if (animalHit && animalHit.payload.type === 'animal') {
+            propsRef.current.onInteract(animalHit.payload);
             return;
           }
+          propsRef.current.onInteract({ type: 'ground', gx, gy });
+          return;
         }
 
         const hit = sortedBoxes.find((b) => hitTestBox(b, wx, wy));
@@ -596,7 +626,8 @@ const IsometricFarmCanvas = forwardRef<IsoCanvasHandle, IsometricFarmCanvasProps
                 if (nowMs - st.ceremony.lastFwMs > 780) {
                   spawnFireworkBurstAt(
                     st.width * (0.2 + Math.random() * 0.6),
-                    st.height * (0.14 + Math.random() * 0.32)
+                    st.height * (0.14 + Math.random() * 0.32),
+                    'heart'
                   );
                   st.ceremony.lastFwMs = nowMs;
                 }
@@ -681,6 +712,7 @@ const IsometricFarmCanvas = forwardRef<IsoCanvasHandle, IsometricFarmCanvasProps
             isNight: p.isNight,
             tetMode: p.tetMode || Boolean(st.ceremony.active),
             isMarried: p.isMarried,
+            wedding: p.wedding,
             weather: p.weather,
             coopBanhChung: p.coopBanhChung,
             weddingCeremony: weddingRender,

@@ -52,6 +52,12 @@ const POT_STYLES = [
   { id: 'royal', name: 'Long Phụng Đế Vương', tier: 'Hoàng gia', shape: 'imperial', finish: 'imperial', pattern: 'carved', seal: 'Vương', price: 390, primary: '#991b1b', secondary: '#450a0a', rim: '#fde047', badge: '🐉' },
   { id: 'celestial_jade', name: 'Phỉ Thúy Đài Sen Vàng', tier: 'Tuyệt phẩm', shape: 'lotus', finish: 'jade', pattern: 'marble', seal: 'Tiên', price: 440, primary: '#059669', secondary: '#064e3b', rim: '#fde047', badge: '🌿' },
   { id: 'aurora_diamond', name: 'Kim Cương Thất Sắc', tier: 'Huyền thoại', shape: 'diamond', finish: 'diamond', pattern: 'gem', seal: 'Tình', price: 520, primary: '#c084fc', secondary: '#4338ca', rim: '#e0f2fe', badge: '✨' },
+  { id: 'celadon_pine', name: 'Men Rạn Cổ Thanh Tùng', tier: 'Cổ ngoạn', shape: 'vase', finish: 'porcelain', pattern: 'celadon', seal: 'Tùng', price: 190, primary: '#d1fae5', secondary: '#0f766e', rim: '#99f6e4', badge: '🍵' },
+  { id: 'crimson_marble', name: 'Cẩm Thạch Vân Huyết', tier: 'Quý hiếm', shape: 'urn', finish: 'marble', pattern: 'marble', seal: 'Vận', price: 245, primary: '#e11d48', secondary: '#4c0519', rim: '#fde047', badge: '🍁' },
+  { id: 'nine_dragon_gold', name: 'Chạm Khắc Cửu Long', tier: 'Đế vương', shape: 'imperial', finish: 'gold', pattern: 'dragon', seal: 'Long', price: 310, primary: '#eab308', secondary: '#713f12', rim: '#fef08a', badge: '🐲' },
+  { id: 'amethyst_crystal', name: 'Pha Lê Tím Hoàng Gia', tier: 'Pha lê 3D', shape: 'faceted', finish: 'crystal', pattern: 'gem', seal: 'Mộng', price: 360, primary: '#9333ea', secondary: '#3b0764', rim: '#e9d5ff', badge: '🔮' },
+  { id: 'amber_glass', name: 'Lưu Ly Hổ Phách', tier: 'Thượng phẩm', shape: 'lotus', finish: 'crystal', pattern: 'carved', seal: 'Tâm', price: 410, primary: '#f97316', secondary: '#7c2d12', rim: '#fed7aa', badge: '🧡' },
+  { id: 'platinum_swan', name: 'Bạch Kim Thiên Nga', tier: 'Tuyệt tác', shape: 'diamond', finish: 'diamond', pattern: 'dragon', seal: 'Vĩnh', price: 480, primary: '#e2e8f0', secondary: '#334155', rim: '#fef08a', badge: '🦢' },
 ];
 
 function PotMiniPreview3D({ pot, size = 56 }) {
@@ -91,8 +97,11 @@ function PotMiniPreview3D({ pot, size = 56 }) {
         </linearGradient>
       </defs>
 
-      {/* Bóng đổ mặt đôn */}
-      <ellipse cx="32" cy="57" rx="18" ry="3.5" fill="rgba(15,23,42,0.18)" />
+      {/* Bóng đổ & Đĩa lót đẳng cấp dưới chân chậu */}
+      <ellipse cx="32" cy="57.5" rx="20" ry="3.8" fill="rgba(15,23,42,0.22)" />
+      {pot.price > 0 && (
+        <ellipse cx="32" cy="55.2" rx="18" ry="3.2" fill={pot.secondary} stroke={pot.rim} strokeWidth="1" />
+      )}
 
       {/* Tai quai 2 bên (Đỉnh / Lư / Đế Vương) */}
       {hasHandles && (
@@ -158,16 +167,82 @@ function PotMiniPreview3D({ pot, size = 56 }) {
         </g>
       )}
 
-      {/* Miệng chậu 3D */}
+      {/* Miệng chậu 3D + Chuỗi hạt ngọc viền cổ */}
       <ellipse cx="32" cy="19.5" rx="19.5" ry="4.5" fill={pot.secondary} stroke={pot.rim} strokeWidth="1.4" />
       <ellipse cx="32" cy="19.5" rx="16.5" ry="2.8" fill="#3b2314" />
       <path d="M12.5 19.5 A19.5 4.5 0 0 0 51.5 19.5" fill="none" stroke={`url(#${rimId})`} strokeWidth="2.4" />
+      {pot.price >= 110 && (
+        <g fill={pot.rim}>
+          {[18, 22, 26, 30, 34, 38, 42, 46].map((bx) => (
+            <circle key={bx} cx={bx} cy="24.2" r="1.15" />
+          ))}
+        </g>
+      )}
 
-      {/* Huy hiệu nổi giữa thân */}
+      {/* Huy hiệu nổi giữa thân & nạm đá quý 2 bên */}
+      {pot.price >= 200 && (
+        <g fill={pot.rim} stroke={pot.secondary} strokeWidth="0.6">
+          <polygon points="21,34 23,32 25,34 23,36" />
+          <polygon points="39,34 41,32 43,34 41,36" />
+        </g>
+      )}
       <circle cx="32" cy="35" r="6" fill={pot.rim} stroke={pot.secondary} strokeWidth="1" />
       <text x="32" y="37.2" textAnchor="middle" fontSize="6.2" fontWeight="800" fill={pot.secondary}>
         {pot.seal?.slice(0, 1) || '★'}
       </text>
+    </svg>
+  );
+}
+
+const STAND_STYLES = [
+  { id: 'wood_classic', name: 'Đôn Gỗ Gụ Lụa Đỏ', tier: 'Cơ bản', shape: 'round', finish: 'wood', price: 0, baseColor: '#5c2d16', trimColor: '#facc15', clothColor: '#b91c1c', badge: '🪵' },
+  { id: 'bamboo_mat', name: 'Đôn Tre Đan Chiếu Hoa', tier: 'Mộc mạc', shape: 'octagon', finish: 'bamboo', price: 75, baseColor: '#a16207', trimColor: '#fde68a', clothColor: '#15803d', badge: '🎋' },
+  { id: 'lacquer_red', name: 'Kỷ Sơn Mài Thếp Vàng', tier: 'Tết cổ', shape: 'footed', finish: 'lacquer', price: 120, baseColor: '#7f1d1d', trimColor: '#fbbf24', clothColor: '#fef08a', badge: '🏮' },
+  { id: 'rosewood_carved', name: 'Đôn Trắc Chạm Tứ Quý', tier: 'Nghệ nhân', shape: 'hex_tiered', finish: 'wood', price: 165, baseColor: '#3b150d', trimColor: '#f59e0b', clothColor: '#be123c', badge: '🪑' },
+  { id: 'white_marble', name: 'Đài Đá Cẩm Thạch Trắng', tier: 'Quý phái', shape: 'tiered', finish: 'marble', price: 210, baseColor: '#f1f5f9', trimColor: '#eab308', clothColor: '#fbcfe8', badge: '🏛️' },
+  { id: 'jade_lotus', name: 'Đài Sen Ngọc Bích', tier: 'Thanh tao', shape: 'lotus', finish: 'jade', price: 260, baseColor: '#047857', trimColor: '#fde047', clothColor: '#d1fae5', badge: '🪷' },
+  { id: 'obsidian_gold', name: 'Đôn Hắc Thạch Viền Vàng', tier: 'Sang trọng', shape: 'octagon', finish: 'obsidian', price: 320, baseColor: '#0f172a', trimColor: '#facc15', clothColor: '#7c2d12', badge: '🖤' },
+  { id: 'imperial_throne', name: 'Bệ Rồng Hoàng Kim', tier: 'Hoàng gia', shape: 'imperial', finish: 'gold', price: 390, baseColor: '#991b1b', trimColor: '#fde047', clothColor: '#f59e0b', badge: '👑' },
+  { id: 'crystal_aurora', name: 'Đài Pha Lê Ánh Sao', tier: 'Huyền thoại', shape: 'crystal', finish: 'crystal', price: 460, baseColor: '#c084fc', trimColor: '#bae6fd', clothColor: '#fbcfe8', badge: '💎' },
+];
+
+function StandMiniPreview3D({ stand, size = 56 }) {
+  const gradId = `stg-${stand.id}`;
+  const isFooted = stand.shape === 'footed' || stand.shape === 'hex_tiered';
+  const isLotus = stand.shape === 'lotus';
+  const isImperial = stand.shape === 'imperial';
+
+  return (
+    <svg width={size} height={size} viewBox="0 0 64 64" className="mx-auto drop-shadow-[0_6px_10px_rgba(15,23,42,0.16)]" aria-hidden="true">
+      <defs>
+        <linearGradient id={gradId} x1="0%" y1="0%" x2="100%" y2="100%">
+          <stop offset="0%" stopColor={stand.trimColor} stopOpacity="0.8" />
+          <stop offset="35%" stopColor={stand.baseColor} />
+          <stop offset="100%" stopColor="#0f172a" stopOpacity="0.85" />
+        </linearGradient>
+      </defs>
+      <ellipse cx="32" cy="54" rx="26" ry="5" fill="rgba(15,23,42,0.18)" />
+      {isFooted && (
+        <g fill={stand.baseColor} stroke={stand.trimColor} strokeWidth="0.9">
+          <path d="M12 39 L10 52 L16 52 L18 40 Z" />
+          <path d="M46 40 L48 52 L54 52 L52 39 Z" />
+        </g>
+      )}
+      {isLotus ? (
+        <g>
+          <path d="M6 42 Q18 52 32 52 Q46 52 58 42 L52 33 L12 33 Z" fill={`url(#${gradId})`} stroke={stand.trimColor} strokeWidth="1" />
+          {[14, 23, 32, 41, 50].map((lx) => (
+            <path key={lx} d={`M${lx - 5} 43 Q${lx} 32 ${lx + 5} 43 Z`} fill={stand.baseColor} stroke={stand.trimColor} strokeWidth="0.9" />
+          ))}
+        </g>
+      ) : (
+        <g>
+          {isImperial && <rect x="6" y="42" width="52" height="8" rx="3" fill={stand.baseColor} stroke={stand.trimColor} strokeWidth="1" />}
+          <path d="M8 32 L56 32 L52 44 L12 44 Z" fill={`url(#${gradId})`} stroke={stand.trimColor} strokeWidth="1.1" />
+        </g>
+      )}
+      <ellipse cx="32" cy="31.5" rx="25" ry="7.5" fill={stand.baseColor} stroke={stand.trimColor} strokeWidth="1.5" />
+      <ellipse cx="32" cy="31" rx="19" ry="5" fill={stand.clothColor} stroke={stand.trimColor} strokeWidth="1" />
     </svg>
   );
 }
@@ -177,13 +252,21 @@ const DECOR_ITEMS = [
   { id: 'lixi', name: 'Bao Lì Xì Vàng', price: 45, maxPlace: 4, expBonusPct: 3, icon: '🧧' },
   { id: 'firecracker', name: 'Dây Pháo Đỏ', price: 65, maxPlace: 2, expBonusPct: 4, icon: '🧨' },
   { id: 'charm', name: 'Chuông Gió Tim', price: 80, maxPlace: 2, expBonusPct: 5, icon: '🎐' },
+  { id: 'fairy_warm', name: 'Dây Đèn Nháy Vàng Ấm', price: 90, maxPlace: 2, expBonusPct: 8, icon: '💡' },
   { id: 'butterfly', name: 'Bướm Xuân Bay', price: 95, maxPlace: 3, expBonusPct: 6, icon: '🦋' },
   { id: 'bird', name: 'Chim Én Mùa Xuân', price: 110, maxPlace: 2, expBonusPct: 7, icon: '🕊️' },
+  { id: 'peach_koi', name: 'Cá Chép Vàng Tài Lộc', price: 125, maxPlace: 2, expBonusPct: 8, icon: '🎏' },
   { id: 'flower_ring', name: 'Vòng Hoa Đào Sáng', price: 130, maxPlace: 2, expBonusPct: 8, icon: '💐' },
+  { id: 'fairy_rainbow', name: 'Dây Đèn Nháy Ngũ Sắc', price: 135, maxPlace: 2, expBonusPct: 11, icon: '🌈' },
   { id: 'gold_bar', name: 'Thỏi Vàng Tài Lộc', price: 140, maxPlace: 2, expBonusPct: 6, icon: '🪙' },
-  { id: 'lucky_coin', name: 'Tiền Cổ Ngũ Đế', price: 165, maxPlace: 2, expBonusPct: 8, icon: '🧿' },
+  { id: 'love_lock', name: 'Ổ Khóa Tình Yêu Vàng', price: 145, maxPlace: 2, expBonusPct: 9, icon: '🔐' },
   { id: 'couple_tag', name: 'Thẻ Gỗ Khắc Tên', price: 150, maxPlace: 1, expBonusPct: 10, icon: '💑' },
+  { id: 'mini_pagoda', name: 'Đèn Lồng Tháp Ngọc', price: 155, maxPlace: 2, expBonusPct: 10, icon: '🏯' },
+  { id: 'lucky_coin', name: 'Tiền Cổ Ngũ Đế', price: 165, maxPlace: 2, expBonusPct: 8, icon: '🧿' },
+  { id: 'fairy_star', name: 'Rèm Đèn Nháy Ngôi Sao', price: 175, maxPlace: 1, expBonusPct: 14, icon: '🌠' },
   { id: 'starlight', name: 'Đèn Đom Đóm Tán Cây', price: 180, maxPlace: 1, expBonusPct: 12, icon: '✨' },
+  { id: 'couple_cats', name: 'Tượng Đôi Mèo Thần Tài', price: 195, maxPlace: 1, expBonusPct: 13, icon: '🐱' },
+  { id: 'stone_lantern', name: 'Đèn Đá Sân Vườn Nhật', price: 210, maxPlace: 1, expBonusPct: 14, icon: '⛩️' },
   { id: 'crystal_heart', name: 'Pha Lê Trái Tim Đôi', price: 220, maxPlace: 1, expBonusPct: 14, icon: '💖' },
 ];
 
@@ -213,6 +296,14 @@ const BACKDROP_STYLES = [
     darkText: false,
   },
   {
+    id: 'sunset_river',
+    name: 'Hoàng Hôn Bến Xuân',
+    price: 180,
+    badge: '🌇',
+    containerClass: 'from-amber-200/90 via-rose-100 to-orange-100/90',
+    darkText: false,
+  },
+  {
     id: 'cherry_mist',
     name: 'Sương Mai Vườn Đào',
     price: 190,
@@ -221,11 +312,35 @@ const BACKDROP_STYLES = [
     darkText: false,
   },
   {
+    id: 'starry_galaxy',
+    name: 'Đêm Ngân Hà Lung Linh',
+    price: 210,
+    badge: '🌌',
+    containerClass: 'from-[#090d2c] via-[#1b1145] to-[#0f172a]',
+    darkText: true,
+  },
+  {
+    id: 'bamboo_courtyard',
+    name: 'Hiên Trà Trúc Xanh',
+    price: 230,
+    badge: '🎋',
+    containerClass: 'from-emerald-100/90 via-teal-50 to-amber-50/80',
+    darkText: false,
+  },
+  {
     id: 'golden_palace',
     name: 'Hoàng Thành Đón Xuân',
     price: 240,
     badge: '🏯',
     containerClass: 'from-[#450a0a] via-[#7c2d12] to-[#3f0e1c]',
+    darkText: true,
+  },
+  {
+    id: 'royal_wedding',
+    name: 'Lễ Đường Hoa Hồng Đôi',
+    price: 280,
+    badge: '💒',
+    containerClass: 'from-[#3b0722] via-[#5c0a31] to-[#230414]',
     darkText: true,
   },
 ];
@@ -796,15 +911,21 @@ export default function LovePlant() {
     lastCareAt: new Date().toISOString(),
     potStyle: 'clay',
     unlockedPots: ['clay'],
+    standStyle: 'wood_classic',
+    unlockedStands: ['wood_classic'],
     backdropStyle: 'spring_day',
     unlockedBackdrops: ['spring_day'],
     inventory: {
-      lantern: 0, lixi: 0, firecracker: 0, charm: 0, butterfly: 0,
-      bird: 0, flower_ring: 0, gold_bar: 0, lucky_coin: 0, couple_tag: 0, starlight: 0, crystal_heart: 0,
+      lantern: 0, lixi: 0, firecracker: 0, charm: 0, fairy_warm: 0, butterfly: 0,
+      bird: 0, peach_koi: 0, flower_ring: 0, fairy_rainbow: 0, gold_bar: 0, love_lock: 0,
+      couple_tag: 0, mini_pagoda: 0, lucky_coin: 0, fairy_star: 0, starlight: 0,
+      couple_cats: 0, stone_lantern: 0, crystal_heart: 0,
     },
     placedDecor: {
-      lantern: 0, lixi: 0, firecracker: 0, charm: 0, butterfly: 0,
-      bird: 0, flower_ring: 0, gold_bar: 0, lucky_coin: 0, couple_tag: 0, starlight: 0, crystal_heart: 0,
+      lantern: 0, lixi: 0, firecracker: 0, charm: 0, fairy_warm: 0, butterfly: 0,
+      bird: 0, peach_koi: 0, flower_ring: 0, fairy_rainbow: 0, gold_bar: 0, love_lock: 0,
+      couple_tag: 0, mini_pagoda: 0, lucky_coin: 0, fairy_star: 0, starlight: 0,
+      couple_cats: 0, stone_lantern: 0, crystal_heart: 0,
     },
     pestSince: null,
     dewSince: null,
@@ -903,8 +1024,8 @@ export default function LovePlant() {
   const [marketPanel, setMarketPanel] = useState(null); // null | 'shop' | 'cart' | 'bag'
   const [gameModalOpen, setGameModalOpen] = useState(false); // Mở Box / Trang Mini-Game riêng
   const [earnTab, setEarnTab] = useState(null); // null = sảnh chọn game | 'oanquan' | 'memory' | 'quiz' | 'lixi' | 'whack' | 'coop'
-  const [shopCategory, setShopCategory] = useState('pots'); // 'pots' | 'backdrops' | 'decor' | 'boost'
-  const [cart, setCart] = useState({ pots: [], backdrops: [], items: {} });
+  const [shopCategory, setShopCategory] = useState('pots'); // 'pots' | 'stands' | 'backdrops' | 'decor' | 'boost'
+  const [cart, setCart] = useState({ pots: [], stands: [], backdrops: [], items: {} });
 
   // Trạng thái Điều ước, Nhật ký, Nhiệm vụ ngày, Presets & Ảnh chụp cây 3D
   const [showGardenExtras, setShowGardenExtras] = useState(false); // 'quests' | 'logs' | 'wishes' | false
@@ -1019,6 +1140,8 @@ export default function LovePlant() {
         coins: typeof state.coins === 'number' ? state.coins : prev.coins,
         stats: computeDecayedStats(state.stats, state.lastCareAt),
         unlockedPots: Array.isArray(state.unlockedPots) ? state.unlockedPots : ['clay'],
+        standStyle: state.standStyle || 'wood_classic',
+        unlockedStands: Array.isArray(state.unlockedStands) ? state.unlockedStands : ['wood_classic'],
         unlockedBackdrops: Array.isArray(state.unlockedBackdrops) ? state.unlockedBackdrops : ['spring_day'],
         backdropStyle: state.backdropStyle || 'spring_day',
         inventory: { ...defaultPlant.inventory, ...(state.inventory || {}) },
@@ -1601,6 +1724,7 @@ export default function LovePlant() {
       id: `pre_${Date.now()}`,
       name,
       potStyle: latest.potStyle || 'clay',
+      standStyle: latest.standStyle || 'wood_classic',
       backdropStyle: latest.backdropStyle || 'spring_day',
       placedDecor: { ...(latest.placedDecor || {}) },
     };
@@ -1617,6 +1741,9 @@ export default function LovePlant() {
     const nextPot = (latest.unlockedPots || ['clay']).includes(preset.potStyle)
       ? preset.potStyle
       : latest.potStyle || 'clay';
+    const nextStand = (latest.unlockedStands || ['wood_classic']).includes(preset.standStyle)
+      ? preset.standStyle
+      : latest.standStyle || 'wood_classic';
     const nextBd = (latest.unlockedBackdrops || ['spring_day']).includes(preset.backdropStyle)
       ? preset.backdropStyle
       : latest.backdropStyle || 'spring_day';
@@ -1629,6 +1756,7 @@ export default function LovePlant() {
     await saveAndSync({
       ...latest,
       potStyle: nextPot,
+      standStyle: nextStand,
       backdropStyle: nextBd,
       placedDecor: safeDecor,
     });
@@ -1684,6 +1812,10 @@ export default function LovePlant() {
       const p = POT_STYLES.find((x) => x.id === potId);
       if (p) sum += p.price;
     }
+    for (const stId of cart.stands || []) {
+      const s = STAND_STYLES.find((x) => x.id === stId);
+      if (s) sum += s.price;
+    }
     for (const bdId of cart.backdrops) {
       const b = BACKDROP_STYLES.find((x) => x.id === bdId);
       if (b) sum += b.price;
@@ -1698,6 +1830,7 @@ export default function LovePlant() {
 
   const cartItemCount =
     cart.pots.length +
+    (cart.stands?.length || 0) +
     cart.backdrops.length +
     Object.values(cart.items).reduce((acc, q) => acc + (q || 0), 0);
 
@@ -1707,6 +1840,17 @@ export default function LovePlant() {
       ...prev,
       pots: prev.pots.includes(potId) ? prev.pots.filter((id) => id !== potId) : [...prev.pots, potId],
     }));
+  };
+
+  const toggleCartStand = (standId) => {
+    if ((plantData.unlockedStands || ['wood_classic']).includes(standId)) return;
+    setCart((prev) => {
+      const list = prev.stands || [];
+      return {
+        ...prev,
+        stands: list.includes(standId) ? list.filter((id) => id !== standId) : [...list, standId],
+      };
+    });
   };
 
   const toggleCartBackdrop = (bdId) => {
@@ -1738,6 +1882,9 @@ export default function LovePlant() {
     }
 
     const nextUnlockedPots = Array.from(new Set([...(plantData.unlockedPots || ['clay']), ...cart.pots]));
+    const nextUnlockedStands = Array.from(
+      new Set([...(plantData.unlockedStands || ['wood_classic']), ...(cart.stands || [])])
+    );
     const nextUnlockedBackdrops = Array.from(
       new Set([...(plantData.unlockedBackdrops || ['spring_day']), ...cart.backdrops])
     );
@@ -1808,6 +1955,7 @@ export default function LovePlant() {
       coins: remainingCoins,
       stats: nextStats,
       unlockedPots: nextUnlockedPots,
+      unlockedStands: nextUnlockedStands,
       unlockedBackdrops: nextUnlockedBackdrops,
       inventory: nextInventory,
       bonusLimits: nextBonusLimits,
@@ -1817,7 +1965,7 @@ export default function LovePlant() {
       lastLog: `🛍️ ${myDisplayName} vừa shopping hết ${cartTotal} Xu (còn ${remainingCoins} Xu)!`,
     });
 
-    setCart({ pots: [], backdrops: [], items: {} });
+    setCart({ pots: [], stands: [], backdrops: [], items: {} });
     setMarketPanel('bag');
     triggerPop(`🛍️ Đã mua xong! Còn ${remainingCoins} Xu — Vào Kho để chọn treo lên cây!`);
   };
@@ -1825,6 +1973,11 @@ export default function LovePlant() {
   const handleSelectOwnedPot = async (potId) => {
     if (!(plantData.unlockedPots || ['clay']).includes(potId)) return;
     await saveAndSync({ ...plantData, potStyle: potId });
+  };
+
+  const handleSelectOwnedStand = async (standId) => {
+    if (!(plantData.unlockedStands || ['wood_classic']).includes(standId)) return;
+    await saveAndSync({ ...plantData, standStyle: standId });
   };
 
   const handleSelectOwnedBackdrop = async (bdId) => {
@@ -3301,7 +3454,7 @@ export default function LovePlant() {
         lastLog: '🌱 Đã reset vườn đào & tiền về 0 để bắt đầu hành trình mới!',
       };
       setPlantData(resetState);
-      setCart({ pots: [], backdrops: [], items: {} });
+      setCart({ pots: [], stands: [], backdrops: [], items: {} });
       setMarketPanel(null);
       await saveAndSync(resetState);
     }
@@ -3313,6 +3466,8 @@ export default function LovePlant() {
   const totalOwnedDecorCount = Object.values(plantData.inventory || {}).reduce((a, b) => a + (b || 0), 0);
   const totalPlacedDecorCount = Object.values(plantData.placedDecor || {}).reduce((a, b) => a + (b || 0), 0);
   const currentPot = POT_STYLES.find((p) => p.id === (plantData.potStyle || 'clay')) || POT_STYLES[0];
+  const currentStand =
+    STAND_STYLES.find((s) => s.id === (plantData.standStyle || 'wood_classic')) || STAND_STYLES[0];
 
   const careStreakCount = plantData.careStreak?.count || 0;
   const todayQuestState = plantData.dailyQuests?.[todayStr] || {};
@@ -3481,6 +3636,7 @@ export default function LovePlant() {
             fillParent
             level={stageInfo.level}
             pot={currentPot}
+            stand={currentStand}
             placedDecor={plantData.placedDecor}
             backdropId={currentBackdrop.id}
             activeEffect={activeEffect}
@@ -3990,6 +4146,7 @@ export default function LovePlant() {
                 <div className="px-3.5 sm:px-5 py-2 bg-amber-50/50 border-b border-amber-100 flex items-center gap-1.5 overflow-x-auto no-scrollbar shrink-0">
                   {[
                     { id: 'pots', label: `🪴 Chậu (${POT_STYLES.length})` },
+                    { id: 'stands', label: `🪵 Đế (${STAND_STYLES.length})` },
                     { id: 'backdrops', label: `🏞️ Cảnh (${BACKDROP_STYLES.length})` },
                     { id: 'decor', label: `🏮 Phụ Kiện (${DECOR_ITEMS.length})` },
                     { id: 'boost', label: `⚡ Vật Phẩm (${CONSUMABLE_ITEMS.length})` },
@@ -4064,8 +4221,57 @@ export default function LovePlant() {
                       </div>
                     )}
 
+                    {shopCategory === 'stands' && (
+                      <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
+                        {STAND_STYLES.map((st) => {
+                          const isOwned = (plantData.unlockedStands || ['wood_classic']).includes(st.id);
+                          const inCart = (cart.stands || []).includes(st.id);
+                          return (
+                            <div
+                              key={st.id}
+                              className={`p-3 rounded-2xl border flex flex-col justify-between gap-2 text-center transition ${
+                                isOwned
+                                  ? 'bg-emerald-50/75 border-emerald-200'
+                                  : inCart
+                                  ? 'bg-amber-50 border-amber-400 ring-2 ring-amber-200'
+                                  : 'bg-gradient-to-b from-white to-amber-50/30 border-slate-200 hover:border-rose-300'
+                              }`}
+                            >
+                              <div>
+                                <div className="flex items-center justify-between gap-1 mb-1">
+                                  <span className="px-1.5 py-0.5 rounded-full bg-amber-100/80 text-amber-800 text-[9px] font-bold">
+                                    {st.tier}
+                                  </span>
+                                  <span className="text-sm">{st.badge}</span>
+                                </div>
+                                <StandMiniPreview3D stand={st} size={58} />
+                                <div className="text-xs font-bold text-slate-800 mt-1 truncate">{st.name}</div>
+                                <div className="text-[11px] font-bold text-amber-700 mt-0.5">
+                                  {isOwned ? 'Đã sở hữu' : `🪙 ${st.price} Xu`}
+                                </div>
+                              </div>
+                              <button
+                                type="button"
+                                disabled={isOwned}
+                                onClick={() => toggleCartStand(st.id)}
+                                className={`w-full py-1.5 rounded-xl text-[11px] font-bold transition ${
+                                  isOwned
+                                    ? 'bg-emerald-100 text-emerald-700 cursor-default'
+                                    : inCart
+                                    ? 'bg-amber-500 text-white hover:bg-amber-600 cursor-pointer'
+                                    : 'bg-red-600 text-white hover:bg-red-700 cursor-pointer'
+                                }`}
+                              >
+                                {isOwned ? '✓ Trong Kho' : inCart ? '✓ Đã chọn' : '+ Thêm giỏ'}
+                              </button>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    )}
+
                     {shopCategory === 'backdrops' && (
-                      <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                      <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
                         {BACKDROP_STYLES.map((bd) => {
                           const isOwned = (plantData.unlockedBackdrops || ['spring_day']).includes(bd.id);
                           const inCart = cart.backdrops.includes(bd.id);
@@ -4081,7 +4287,11 @@ export default function LovePlant() {
                               }`}
                             >
                               <div>
-                                <div className="text-2xl">{bd.badge}</div>
+                                <div
+                                  className={`h-14 rounded-xl bg-gradient-to-br ${bd.containerClass} border border-black/10 flex items-center justify-center shadow-inner mb-1.5`}
+                                >
+                                  <span className="text-2xl drop-shadow">{bd.badge}</span>
+                                </div>
                                 <div className="text-xs font-bold text-slate-800 mt-1">{bd.name}</div>
                                 <div className="text-[11px] font-bold text-amber-700 mt-0.5">
                                   {isOwned ? 'Đã sở hữu' : `🪙 ${bd.price} Xu`}
@@ -4258,6 +4468,30 @@ export default function LovePlant() {
                           );
                         })}
 
+                        {(cart.stands || []).map((stId) => {
+                          const s = STAND_STYLES.find((x) => x.id === stId);
+                          if (!s) return null;
+                          return (
+                            <div key={`cs-${stId}`} className="p-2.5 rounded-2xl border border-amber-200 bg-amber-50/40 flex items-center justify-between gap-2">
+                              <div className="flex items-center gap-2 min-w-0">
+                                <StandMiniPreview3D stand={s} size={36} />
+                                <div className="min-w-0">
+                                  <div className="text-xs font-bold text-slate-800 truncate">{s.name}</div>
+                                  <div className="text-[10px] text-amber-800 font-semibold">{s.tier} • 🪙 {s.price} Xu</div>
+                                </div>
+                              </div>
+                              <button
+                                type="button"
+                                onClick={() => toggleCartStand(stId)}
+                                className="p-1.5 rounded-full text-rose-600 hover:bg-rose-100 cursor-pointer"
+                                title="Bỏ khỏi giỏ"
+                              >
+                                <Trash2 className="w-4 h-4" />
+                              </button>
+                            </div>
+                          );
+                        })}
+
                         {cart.backdrops.map((bdId) => {
                           const b = BACKDROP_STYLES.find((x) => x.id === bdId);
                           if (!b) return null;
@@ -4392,6 +4626,32 @@ export default function LovePlant() {
                               <span>{pot.badge}</span>
                               <span>{pot.name}</span>
                               <span className="text-[10px] text-slate-400 font-normal">({pot.tier})</span>
+                              {isActive && <span className="text-[10px] text-emerald-600 font-bold">✓</span>}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+
+                    <div>
+                      <h6 className="text-[11px] font-bold text-slate-700 mb-2">🪵 Đế Đặt Cây Đã Mua</h6>
+                      <div className="flex flex-wrap gap-2">
+                        {STAND_STYLES.filter((s) => (plantData.unlockedStands || ['wood_classic']).includes(s.id)).map((st) => {
+                          const isActive = (plantData.standStyle || 'wood_classic') === st.id;
+                          return (
+                            <button
+                              key={st.id}
+                              type="button"
+                              onClick={() => handleSelectOwnedStand(st.id)}
+                              className={`px-3 py-1.5 rounded-xl border text-xs font-semibold flex items-center gap-1.5 cursor-pointer transition ${
+                                isActive
+                                  ? 'bg-amber-50 border-amber-400 text-amber-800 ring-2 ring-amber-200'
+                                  : 'bg-white border-slate-200 text-slate-700 hover:border-amber-300'
+                              }`}
+                            >
+                              <span>{st.badge}</span>
+                              <span>{st.name}</span>
+                              <span className="text-[10px] text-slate-400 font-normal">({st.tier})</span>
                               {isActive && <span className="text-[10px] text-emerald-600 font-bold">✓</span>}
                             </button>
                           );

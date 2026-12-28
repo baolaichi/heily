@@ -1,22 +1,38 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { 
   MessageCircle, Send, Heart, X, Image, Trash2, 
-  Smile, Sparkles, RefreshCw, ChevronDown, CheckCheck, EyeOff, GripHorizontal
+  Sparkles, CheckCheck, EyeOff, GripHorizontal, Bot, KeyRound, Copy
 } from 'lucide-react';
 import { useCouple } from '../context/CoupleContext';
 import { 
   syncSendMessage, syncPullMessages, syncDeleteMessage, 
-  syncReactToMessage, subscribeToMessages, compressImageToBase64 
+  syncReactToMessage, subscribeToMessages, compressImageToBase64,
+  syncPullGameState, syncPushGameState, subscribeToGame
 } from '../utils/cloudSync';
+import {
+  AI_CHAT_GAME_ID,
+  askDeepSeekAssistant,
+  getStoredDeepSeekKey,
+  pullSyncedDeepSeekKey,
+  saveStoredDeepSeekKey,
+} from '../utils/deepseekAi';
 import { notifyNewMessage } from '../utils/notificationService';
 import { useFloatingWidget } from '../hooks/useFloatingWidget';
 
-const CHAT_ROLE_KEY = 'bimatdoita_chat_sender_role';
 const LAST_READ_KEY = 'bimatdoita_chat_last_read';
+const AI_CHAT_LOCAL_KEY = 'bimatdoita_ai_chat_v1';
+
+const AI_QUICK_PROMPTS = [
+  { label: '💡 Hẹn hò', text: 'Gợi ý 3 ý tưởng hẹn hò cuối tuần thật vui và tiết kiệm cho hai đứa nhé!' },
+  { label: '👩‍🏫 Soạn đề', text: 'Tạo giúp em 3 câu đố vui Toán & Tiếng Việt tiểu học thú vị cho học sinh!' },
+  { label: '🌾 Mẹo Farm', text: 'Xem tình hình Nông Trại hiện tại, mình nên trồng gì và giữ hay bán để tránh lỗ?' },
+  { label: '💌 Viết lời chúc', text: 'Viết giúp mình một tin nhắn ngọt ngào, hóm hỉnh gửi cho người yêu lúc này!' },
+];
 
 export default function CoupleChat() {
   const { coupleData, myRole } = useCouple();
   const [isOpen, setIsOpen] = useState(false);
+  const [chatTab, setChatTab] = useState('couple'); // 'couple' | 'ai'
   const [messages, setMessages] = useState([]);
   const [inputText, setInputText] = useState('');
   const [selectedImage, setSelectedImage] = useState(null);
@@ -25,7 +41,26 @@ export default function CoupleChat() {
   const [unreadCount, setUnreadCount] = useState(0);
   const [floatingHearts, setFloatingHearts] = useState([]);
 
+  // AI Assistant state (Synced between couple devices via Firebase)
+  const [aiMessages, setAiMessages] = useState(() => {
+    try {
+      const saved = localStorage.getItem(AI_CHAT_LOCAL_KEY);
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        if (Array.isArray(parsed)) return parsed;
+      }
+    } catch {}
+    return [];
+  });
+  const [aiInput, setAiInput] = useState('');
+  const [isAiThinking, setIsAiThinking] = useState(false);
+  const [aiError, setAiError] = useState('');
+  const [showKeyBox, setShowKeyBox] = useState(false);
+  const [apiKeyDraft, setApiKeyDraft] = useState(() => getStoredDeepSeekKey());
+  const [copiedAiId, setCopiedAiId] = useState('');
+
   const messagesEndRef = useRef(null);
+  const aiEndRef = useRef(null);
   const fileInputRef = useRef(null);
   const chatBoxRef = useRef(null);
 
@@ -152,9 +187,123 @@ export default function CoupleChat() {
     if (isOpen) {
       localStorage.setItem(LAST_READ_KEY, String(Date.now()));
       setUnreadCount(0);
-      scrollToBottom();
+      if (chatTab === 'ai') {
+        setTimeout(() => aiEndRef.current?.scrollIntoView({ behavior: 'smooth' }), 100);
+      } else {
+        scrollToBottom();
+      }
     }
-  }, [isOpen, messages.length]);
+  }, [isOpen, messages.length, aiMessages.length, chatTab]);
+
+  // Đồng bộ lịch sử Trợ Lý AI & API key giữa 2 máy qua Firebase
+  useEffect(() => {
+    pullSyncedDeepSeekKey().then((k) => {
+      if (k) setApiKeyDraft(k);
+    });
+    syncPullGameState(AI_CHAT_GAME_ID).then((res) => {
+      if (res && Array.isArray(res.messages)) {
+        setAiMessages(res.messages);
+        try {
+          localStorage.setItem(AI_CHAT_LOCAL_KEY, JSON.stringify(res.messages));
+        } catch {}
+      }
+    });
+    const unsubAi = subscribeToGame(AI_CHAT_GAME_ID, (remote) => {
+      if (remote && Array.isArray(remote.messages)) {
+        setAiMessages(remote.messages);
+        try {
+          localStorage.setItem(AI_CHAT_LOCAL_KEY, JSON.stringify(remote.messages));
+        } catch {}
+      }
+    });
+    return () => {
+      if (typeof unsubAi === 'function') unsubAi();
+    };
+  }, []);
+
+  const persistAiThread = async (nextList) => {
+    const trimmed = nextList.slice(-30);
+    setAiMessages(trimmed);
+    try {
+      localStorage.setItem(AI_CHAT_LOCAL_KEY, JSON.stringify(trimmed));
+    } catch {}
+    await syncPushGameState(AI_CHAT_GAME_ID, { messages: trimmed });
+  };
+
+  const handleAskAi = async (customText) => {
+    const text = (typeof customText === 'string' ? customText : aiInput).trim();
+    if (!text || isAiThinking) return;
+
+    setAiError('');
+    if (typeof customText !== 'string') setAiInput('');
+
+    const userEntry = {
+      id: `ai_u_${Date.now()}`,
+      role: 'user',
+      senderRole: userRole,
+      senderName: currentName,
+      text,
+      timestamp: Date.now(),
+    };
+    const nextWithUser = [...aiMessages, userEntry];
+    await persistAiThread(nextWithUser);
+
+    setIsAiThinking(true);
+    try {
+      const reply = await askDeepSeekAssistant({
+        history: nextWithUser,
+        coupleData,
+        userRole,
+      });
+      const botEntry = {
+        id: `ai_b_${Date.now()}`,
+        role: 'assistant',
+        senderName: 'Trợ Lý AI',
+        text: reply,
+        timestamp: Date.now(),
+      };
+      await persistAiThread([...nextWithUser, botEntry]);
+    } catch (err) {
+      if (err?.code === 'NO_API_KEY' || err?.message === 'NO_API_KEY') {
+        setAiError('Chưa có DeepSeek API Key. Bấm 🔑 ở trên để nhập key dùng chung cho cả 2 máy!');
+        setShowKeyBox(true);
+      } else {
+        setAiError(err?.message || 'Không thể kết nối AI lúc này.');
+      }
+    } finally {
+      setIsAiThinking(false);
+    }
+  };
+
+  const handleSaveAiKey = async (e) => {
+    e.preventDefault();
+    const cleaned = await saveStoredDeepSeekKey(apiKeyDraft, true);
+    setApiKeyDraft(cleaned);
+    setAiError('');
+    setShowKeyBox(false);
+  };
+
+  const handleForwardAiToCouple = async (text) => {
+    await syncSendMessage({
+      id: `msg_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+      senderRole: userRole,
+      senderName: currentName,
+      senderAvatar: currentAvatar,
+      text,
+      mediaUrl: '',
+      timestamp: Date.now(),
+      reactions: {},
+    });
+    setChatTab('couple');
+    scrollToBottom();
+  };
+
+  const handleClearAiThread = async () => {
+    if (window.confirm('Xóa lịch sử trò chuyện với Trợ Lý AI?')) {
+      setAiError('');
+      await persistAiThread([]);
+    }
+  };
 
   const scrollToBottom = () => {
     setTimeout(() => {
@@ -336,60 +485,247 @@ export default function CoupleChat() {
             className="fixed z-[105] bottom-0 sm:bottom-20 left-0 sm:left-6 w-full sm:w-[360px] h-[82vh] sm:h-[480px] max-h-[calc(100vh-95px)] bg-gradient-to-b from-rose-50/98 via-white/98 to-pink-50/98 rounded-t-3xl sm:rounded-2xl shadow-2xl border border-rose-200/90 flex flex-col overflow-hidden pb-safe animate-in fade-in slide-in-from-bottom-3 duration-200"
           >
             {/* Header */}
-            <div className="p-3 bg-gradient-to-r from-rose-500 via-pink-500 to-rose-600 text-white flex items-center justify-between shadow-md select-none shrink-0">
-              <div className="flex items-center gap-2.5">
-                <div className="flex -space-x-1.5">
-                  <img
-                    src={boyAvatar}
-                    alt={boyName}
-                    className="w-8 h-8 rounded-full border-2 border-white object-cover bg-white shadow-sm"
-                  />
-                  <img
-                    src={girlAvatar}
-                    alt={girlName}
-                    className="w-8 h-8 rounded-full border-2 border-white object-cover bg-white shadow-sm"
-                  />
-                </div>
-                <div>
-                  <h3 className="font-semibold text-xs sm:text-sm flex items-center gap-1.5 leading-tight">
-                    Hộp Chat Đôi Ta
-                    <span className="inline-block w-2 h-2 rounded-full bg-emerald-400 animate-ping" />
-                  </h3>
-                  <div className="text-[11px] text-rose-100 flex items-center gap-1 mt-0.5">
-                    <span className="font-bold text-white bg-white/20 px-2 py-0.2 rounded-full">{currentName}</span>
+            <div className="px-3 pt-2.5 pb-2 bg-gradient-to-r from-rose-500 via-pink-500 to-rose-600 text-white shadow-md select-none shrink-0 space-y-2">
+              <div className="flex items-center justify-between">
+                <div className="flex items-center gap-2.5">
+                  <div className="flex -space-x-1.5">
+                    <img
+                      src={boyAvatar}
+                      alt={boyName}
+                      className="w-7 h-7 rounded-full border-2 border-white object-cover bg-white shadow-sm"
+                    />
+                    <img
+                      src={girlAvatar}
+                      alt={girlName}
+                      className="w-7 h-7 rounded-full border-2 border-white object-cover bg-white shadow-sm"
+                    />
                   </div>
+                  <div>
+                    <h3 className="font-semibold text-xs sm:text-sm flex items-center gap-1.5 leading-tight">
+                      {chatTab === 'ai' ? 'Trợ Lý AI Đôi Ta' : 'Hộp Chat Đôi Ta'}
+                      <span className="inline-block w-2 h-2 rounded-full bg-emerald-400 animate-ping" />
+                    </h3>
+                    <div className="text-[10.5px] text-rose-100 flex items-center gap-1 mt-0.5">
+                      <span className="font-bold text-white bg-white/20 px-2 rounded-full">{currentName}</span>
+                    </div>
+                  </div>
+                </div>
+
+                <div className="flex items-center gap-1">
+                  {chatTab === 'ai' ? (
+                    <>
+                      <button
+                        type="button"
+                        onClick={() => setShowKeyBox((v) => !v)}
+                        title="Cài đặt DeepSeek API Key"
+                        className="w-7 h-7 rounded-full bg-white/20 hover:bg-white/35 flex items-center justify-center transition text-white cursor-pointer"
+                      >
+                        <KeyRound className="w-3.5 h-3.5" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={handleClearAiThread}
+                        title="Xóa hội thoại AI"
+                        className="w-7 h-7 rounded-full bg-white/20 hover:bg-white/35 flex items-center justify-center transition text-white cursor-pointer"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    </>
+                  ) : (
+                    <button
+                      onClick={handleSendHeartBomb}
+                      title="Bắn tim cho người ấy"
+                      className="w-7 h-7 rounded-full bg-white/20 hover:bg-white/30 active:scale-90 flex items-center justify-center transition text-white cursor-pointer"
+                    >
+                      <Heart className="w-3.5 h-3.5 fill-white" />
+                    </button>
+                  )}
+                  <button
+                    onClick={() => {
+                      setIsOpen(false);
+                      setChatHidden(true);
+                    }}
+                    title="Ẩn nút Chat khỏi màn hình"
+                    className="w-7 h-7 rounded-full bg-white/20 hover:bg-white/35 active:scale-90 flex items-center justify-center transition text-white cursor-pointer"
+                  >
+                    <EyeOff className="w-3.5 h-3.5" />
+                  </button>
+                  <button
+                    onClick={() => setIsOpen(false)}
+                    title="Đóng chat (Esc hoặc chạm ra ngoài)"
+                    className="w-7 h-7 rounded-full bg-white/20 hover:bg-white/40 active:scale-90 flex items-center justify-center transition text-white cursor-pointer"
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
                 </div>
               </div>
 
-              <div className="flex items-center gap-1">
+              {/* Tab Switcher: Chat Đôi Ta <-> Trợ Lý AI */}
+              <div className="grid grid-cols-2 gap-1 bg-black/15 p-0.5 rounded-xl text-[11px] font-bold">
                 <button
-                  onClick={handleSendHeartBomb}
-                  title="Bắn tim cho người ấy"
-                  className="w-7 h-7 rounded-full bg-white/20 hover:bg-white/30 active:scale-90 flex items-center justify-center transition text-white"
+                  type="button"
+                  onClick={() => setChatTab('couple')}
+                  className={`py-1 rounded-lg flex items-center justify-center gap-1 cursor-pointer transition ${
+                    chatTab === 'couple' ? 'bg-white text-rose-600 shadow-xs' : 'text-white/90 hover:bg-white/10'
+                  }`}
                 >
-                  <Heart className="w-3.5 h-3.5 fill-white" />
+                  <Heart className="w-3 h-3 fill-current" />
+                  <span>Đôi Ta</span>
                 </button>
                 <button
-                  onClick={() => {
-                    setIsOpen(false);
-                    setChatHidden(true);
-                  }}
-                  title="Ẩn nút Chat khỏi màn hình"
-                  className="w-7 h-7 rounded-full bg-white/20 hover:bg-white/35 active:scale-90 flex items-center justify-center transition text-white"
+                  type="button"
+                  onClick={() => setChatTab('ai')}
+                  className={`py-1 rounded-lg flex items-center justify-center gap-1 cursor-pointer transition ${
+                    chatTab === 'ai' ? 'bg-white text-indigo-700 shadow-xs' : 'text-white/90 hover:bg-white/10'
+                  }`}
                 >
-                  <EyeOff className="w-3.5 h-3.5" />
-                </button>
-                <button
-                  onClick={() => setIsOpen(false)}
-                  title="Đóng chat (Esc hoặc chạm ra ngoài)"
-                  className="w-7 h-7 rounded-full bg-white/20 hover:bg-white/40 active:scale-90 flex items-center justify-center transition text-white"
-                >
-                  <X className="w-4 h-4" />
+                  <Bot className="w-3.5 h-3.5" />
+                  <span>Trợ Lý AI</span>
                 </button>
               </div>
             </div>
 
-            {/* DANH SÁCH TIN NHẮN */}
+            {chatTab === 'ai' ? (
+              <>
+                {showKeyBox && (
+                  <form
+                    onSubmit={handleSaveAiKey}
+                    className="p-2.5 bg-indigo-50 border-b border-indigo-200 space-y-1.5 shrink-0"
+                  >
+                    <div className="text-[11px] font-bold text-indigo-950 flex items-center justify-between">
+                      <span>🔑 DeepSeek API Key (Lưu &amp; đồng bộ 2 máy)</span>
+                      <button type="button" onClick={() => setShowKeyBox(false)} className="text-indigo-500 cursor-pointer">
+                        ✕
+                      </button>
+                    </div>
+                    <div className="flex gap-1.5">
+                      <input
+                        type="password"
+                        value={apiKeyDraft}
+                        onChange={(e) => setApiKeyDraft(e.target.value)}
+                        placeholder="sk-..."
+                        className="flex-1 px-2.5 py-1.5 rounded-lg border border-indigo-200 bg-white text-xs text-slate-800 focus:outline-none focus:border-indigo-400"
+                      />
+                      <button
+                        type="submit"
+                        className="px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold cursor-pointer"
+                      >
+                        Lưu
+                      </button>
+                    </div>
+                  </form>
+                )}
+
+                <div className="flex-1 overflow-y-auto p-3.5 space-y-3 bg-indigo-50/30">
+                  {aiMessages.length === 0 ? (
+                    <div className="h-full flex flex-col items-center justify-center text-center p-4 text-slate-600">
+                      <div className="w-12 h-12 rounded-2xl bg-indigo-100 text-indigo-600 flex items-center justify-center mb-2.5 shadow-inner">
+                        <Bot className="w-7 h-7" />
+                      </div>
+                      <p className="font-bold text-slate-800 text-sm">Trợ Lý DeepSeek của {boyName} &amp; {girlName}</p>
+                      <p className="text-xs text-slate-500 mt-1 max-w-xs">
+                        Hỏi bất cứ gì: tư vấn hẹn hò, viết lời nhắn dỗ dành, soạn câu hỏi tiểu học hay mẹo Nông Trại!
+                      </p>
+                    </div>
+                  ) : (
+                    aiMessages.map((m) => {
+                      const isUser = m.role === 'user';
+                      return (
+                        <div key={m.id} className={`flex flex-col ${isUser ? 'items-end' : 'items-start'}`}>
+                          <span className="text-[10px] font-semibold text-slate-500 px-1 mb-0.5">
+                            {isUser ? m.senderName || currentName : '🤖 Trợ Lý AI'}
+                          </span>
+                          <div
+                            className={`max-w-[86%] p-2.5 rounded-2xl text-xs sm:text-[13px] leading-relaxed whitespace-pre-wrap shadow-xs ${
+                              isUser
+                                ? 'bg-indigo-600 text-white rounded-br-none'
+                                : 'bg-white border border-indigo-100 text-slate-800 rounded-bl-none'
+                            }`}
+                          >
+                            {m.text}
+                          </div>
+                          {!isUser && (
+                            <div className="flex items-center gap-1.5 mt-1 px-1">
+                              <button
+                                type="button"
+                                onClick={() => handleForwardAiToCouple(m.text)}
+                                className="px-2 py-0.5 rounded-lg bg-rose-100 hover:bg-rose-200 text-rose-700 text-[10px] font-bold cursor-pointer"
+                              >
+                                📤 Gửi qua Chat Đôi
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  navigator.clipboard?.writeText(m.text);
+                                  setCopiedAiId(m.id);
+                                  setTimeout(() => setCopiedAiId(''), 1500);
+                                }}
+                                className="px-2 py-0.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-600 text-[10px] font-bold flex items-center gap-0.5 cursor-pointer"
+                              >
+                                <Copy className="w-2.5 h-2.5" />
+                                <span>{copiedAiId === m.id ? 'Đã chép' : 'Copy'}</span>
+                              </button>
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })
+                  )}
+                  {isAiThinking && (
+                    <div className="text-xs text-indigo-600 font-semibold flex items-center gap-1.5 px-1 animate-pulse">
+                      <Bot className="w-3.5 h-3.5" />
+                      <span>Trợ Lý đang suy nghĩ...</span>
+                    </div>
+                  )}
+                  {aiError && (
+                    <div className="p-2 rounded-xl bg-red-50 border border-red-200 text-red-700 text-xs font-medium">
+                      {aiError}
+                    </div>
+                  )}
+                  <div ref={aiEndRef} />
+                </div>
+
+                {/* Gợi ý hỏi nhanh 1 chạm */}
+                <div className="px-2.5 py-1.5 bg-indigo-50/70 border-t border-indigo-100 flex items-center gap-1.5 overflow-x-auto no-scrollbar shrink-0">
+                  {AI_QUICK_PROMPTS.map((q) => (
+                    <button
+                      key={q.label}
+                      type="button"
+                      disabled={isAiThinking}
+                      onClick={() => handleAskAi(q.text)}
+                      className="shrink-0 px-2.5 py-1 rounded-full bg-white hover:bg-indigo-100 border border-indigo-200 text-indigo-800 text-[10.5px] font-bold cursor-pointer disabled:opacity-50"
+                    >
+                      {q.label}
+                    </button>
+                  ))}
+                </div>
+
+                <form
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    handleAskAi();
+                  }}
+                  className="p-2.5 bg-white border-t border-indigo-200/80 flex items-center gap-2 shrink-0"
+                >
+                  <input
+                    type="text"
+                    value={aiInput}
+                    onChange={(e) => setAiInput(e.target.value)}
+                    placeholder="Hỏi Trợ Lý AI của hai đứa..."
+                    className="flex-1 py-2 px-3.5 bg-indigo-50/50 border border-indigo-200 rounded-full text-sm text-slate-800 placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-indigo-400 focus:bg-white transition"
+                  />
+                  <button
+                    type="submit"
+                    disabled={isAiThinking || !aiInput.trim()}
+                    className="w-9 h-9 rounded-full bg-indigo-600 hover:bg-indigo-700 text-white flex items-center justify-center shadow-md disabled:opacity-50 cursor-pointer shrink-0"
+                  >
+                    <Send className="w-4 h-4" />
+                  </button>
+                </form>
+              </>
+            ) : (
+            <>
+            {/* DANH SÁCH TIN NHẮN ĐÔI TA */}
             <div className="flex-1 overflow-y-auto p-4 space-y-3.5 bg-rose-50/30">
               {messages.length === 0 ? (
                 <div className="h-full flex flex-col items-center justify-center text-center p-6 text-slate-500">
@@ -588,6 +924,8 @@ export default function CoupleChat() {
                 <Send className="w-4 h-4" />
               </button>
             </form>
+            </>
+            )}
 
           </div>
         </>

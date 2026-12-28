@@ -72,7 +72,8 @@ export interface PlacedDecoration {
   gy: number;
 }
 
-export type WeatherKind = 'sunny' | 'rainy' | 'breeze';
+export type WeatherKind = 'sunny' | 'rainy' | 'breeze' | 'storm' | 'drought';
+export type MarketCycleKind = 'normal' | 'inflation' | 'crash' | 'boom';
 export type PlayerSpecialty = 'none' | 'farmer' | 'rancher' | 'merchant';
 export type CropQuality = 'normal' | 'fine' | 'premium';
 export type StaffRole = 'farmer' | 'manager';
@@ -232,9 +233,13 @@ export interface FarmState {
   };
   claimedQuests: Record<string, number>;
   claimedDailyQuests?: Record<string, boolean>;
+  specialOrders?: SpecialOrder[];
+  ordersDate?: string;
+  mailbox?: FarmMailItem[];
   txHistory?: TxHistoryEntry[];
   stolenCount?: number;
   repelledCount?: number;
+  lastUpkeepAt?: number;
 }
 
 export interface MarketListing {
@@ -310,6 +315,35 @@ export interface AuctionListing {
   settled?: boolean;
 }
 
+export interface SpecialOrder {
+  uid: string;
+  clientName: string;
+  clientAvatar: string;
+  title: string;
+  reqs: Record<string, number | undefined>;
+  rewardGold: number;
+  rewardDiamonds: number;
+  rewardRep: number;
+  penaltyGold: number;
+  penaltyDiamonds: number;
+  durationSec: number;
+  createdAt: number;
+  acceptedAt?: number;
+  deadlineAt?: number;
+  status: 'pending' | 'accepted' | 'declined' | 'completed' | 'failed_penalized';
+}
+
+export interface FarmMailItem {
+  uid: string;
+  kind: 'order_new' | 'order_done' | 'order_penalty' | 'couple_gift' | 'system';
+  title: string;
+  body: string;
+  timestamp: number;
+  read: boolean;
+}
+
+export type WeddingThemeId = 'royal_red' | 'sakura_pink' | 'golden_empire';
+
 export interface WeddingState {
   fundDiamonds: number;
   goalDiamonds: number;
@@ -317,6 +351,12 @@ export interface WeddingState {
   girlContributed: number;
   married: boolean;
   marriedAt: number;
+  theme?: WeddingThemeId;
+  boyVow?: string;
+  girlVow?: string;
+  ringLevel?: number;
+  partyCount?: number;
+  lastPartyAt?: number;
 }
 
 export interface FarmWorldState {
@@ -356,4 +396,5 @@ export type FloatingPanelId =
   | 'wedding'
   | 'coop_tet'
   | 'workers'
+  | 'mailbox'
   | null;

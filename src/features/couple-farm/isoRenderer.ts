@@ -5,6 +5,7 @@ import {
   FarmState,
   SceneInteractTarget,
   WeatherKind,
+  WeddingState,
 } from '../../types/game';
 import {
   BUILDING_CONFIGS,
@@ -12,6 +13,7 @@ import {
   FARM_ANIMALS,
   FARM_CROPS,
   FARM_STRUCTURES,
+  WEDDING_THEMES,
   getAnimalProgress,
   getMapGridSize,
   getPlotProgress,
@@ -130,6 +132,7 @@ export interface IsoRenderParams {
   isNight: boolean;
   tetMode: boolean;
   isMarried: boolean;
+  wedding?: WeddingState;
   weather?: WeatherKind;
   coopBanhChung?: CoopBanhChungState;
   weddingCeremony?: WeddingCeremonyRenderState;
@@ -159,12 +162,100 @@ export const ISO_BARN_CELLS: Array<[number, number]> = [
   [3, 9],
 ];
 
-function getRoadSpriteAt(gx: number, gy: number): FarmSpriteId | null {
-  if (gx === 5 && gy >= 1 && gy <= 6) return 'duong_da';
-  if (gy === 2 && gx >= 3 && gx <= 6) return 'duong_da';
-  if (gy === 6 && gx >= 1 && gx <= 8) return 'duong_dat';
-  if (gx === 8 && gy >= 5 && gy <= 8) return 'duong_dat';
+function getRoadKindAt(gx: number, gy: number): 'stone' | 'dirt' | null {
+  if (gx === 5 && gy >= 1 && gy <= 6) return 'stone';
+  if (gy === 2 && gx >= 3 && gx <= 6) return 'stone';
+  if (gy === 3 && gx >= 4 && gx <= 5) return 'stone';
+  if (gy === 6 && gx >= 1 && gx <= 8) return 'dirt';
+  if (gx === 5 && gy >= 7 && gy <= 8) return 'dirt';
+  if (gx === 8 && gy >= 5 && gy <= 8) return 'dirt';
   return null;
+}
+
+function drawContinuousRoadNetwork(ctx: CanvasRenderingContext2D, gridSize: number): void {
+  // Lớp 1: Đế nền đường đất (#C99E67) & đường đá (#8FA858) lấp kín khe hở cỏ xanh bên dưới các ô nối nhau
+  const tileList: Array<{ gx: number; gy: number; kind: 'stone' | 'dirt'; x: number; y: number }> = [];
+  for (let gy = 0; gy < gridSize; gy++) {
+    for (let gx = 1; gx < gridSize; gx++) {
+      const kind = getRoadKindAt(gx, gy);
+      if (!kind) continue;
+      const { x, y } = gridToIso(gx, gy);
+      tileList.push({ gx, gy, kind, x, y });
+    }
+  }
+
+  ctx.save();
+  tileList.forEach(({ gx, gy, kind, x, y }) => {
+    const fillCol = kind === 'dirt' ? '#C99E67' : '#8FA858';
+    drawIsoDiamondPath(ctx, x, y, ISO_TILE_W + 8, ISO_TILE_H + 4);
+    ctx.fillStyle = fillCol;
+    ctx.fill();
+
+    // Lấp cầu nối tại cạnh tiếp giáp với ô đường kề cận
+    if (getRoadKindAt(gx + 1, gy)) {
+      const pR = gridToIso(gx + 0.5, gy);
+      drawIsoDiamondPath(ctx, pR.x, pR.y, ISO_TILE_W * 0.72, ISO_TILE_H * 0.72);
+      ctx.fill();
+    }
+    if (getRoadKindAt(gx, gy + 1)) {
+      const pD = gridToIso(gx, gy + 0.5);
+      drawIsoDiamondPath(ctx, pD.x, pD.y, ISO_TILE_W * 0.72, ISO_TILE_H * 0.72);
+      ctx.fill();
+    }
+  });
+  ctx.restore();
+
+  // Lớp 2: Vẽ sprite duong_dat.png / duong_da.png phóng nhẹ 1.12x theo đúng chiều hướng đường
+  tileList.forEach(({ gx, gy, kind, x, y }) => {
+    const spId: FarmSpriteId = kind === 'stone' ? 'duong_da' : 'duong_dat';
+    const isVerticalBranch = (gx === 5 && gy !== 2 && gy !== 6) || (gx === 8 && gy !== 6);
+    if (!drawSpriteBottomCenter(ctx, spId, x, y, 1, false, 0, isVerticalBranch)) {
+      drawIsoDiamondPath(ctx, x, y, ISO_TILE_W - 2, ISO_TILE_H - 1);
+      ctx.fillStyle = kind === 'dirt' ? '#C99E67' : '#94a3b8';
+      ctx.fill();
+    }
+  });
+}
+
+function drawSeededMeadowDetails(
+  ctx: CanvasRenderingContext2D,
+  gx: number,
+  gy: number,
+  x: number,
+  y: number,
+  denseNearTarget: boolean
+): void {
+  const seed = Math.abs((gx * 73856093) ^ (gy * 19349663));
+  const threshold = denseNearTarget ? 45 : 72;
+  if (seed % 100 >= threshold) return;
+
+  const ox = ((seed % 37) - 18) * 1.1;
+  const oy = (((seed >> 4) % 19) - 9) * 0.9;
+  const px = x + ox;
+  const py = y + oy;
+
+  ctx.save();
+  ctx.strokeStyle = '#579E32';
+  ctx.lineWidth = 1.5;
+  ctx.lineCap = 'round';
+  ctx.beginPath();
+  ctx.moveTo(px - 2.5, py + 1);
+  ctx.lineTo(px - 4.5, py - 4);
+  ctx.moveTo(px, py + 1.5);
+  ctx.lineTo(px + 0.5, py - 5);
+  if (seed % 2 === 0) {
+    ctx.moveTo(px + 2.5, py + 1);
+    ctx.lineTo(px + 4.5, py - 3.5);
+  }
+  ctx.stroke();
+
+  if (seed % 5 === 0) {
+    ctx.fillStyle = seed % 10 === 0 ? '#fef9c3' : '#fbcfe8';
+    ctx.beginPath();
+    ctx.arc(px + 5, py - 1, 1.8, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  ctx.restore();
 }
 
 function drawIsoDiamondPath(
@@ -195,15 +286,17 @@ function drawWeddingCarpetAndStage(
   ctx: CanvasRenderingContext2D,
   altarGx: number,
   altarGy: number,
-  timeSec: number
+  timeSec: number,
+  themeId: 'royal_red' | 'sakura_pink' | 'golden_empire' = 'royal_red'
 ): void {
+  const th = WEDDING_THEMES[themeId] || WEDDING_THEMES.royal_red;
   const tl = gridToIso(altarGx - 0.42, altarGy + 0.35);
   const tr = gridToIso(altarGx + 0.42, altarGy + 0.35);
   const br = gridToIso(altarGx + 0.42, altarGy + 3.25);
   const bl = gridToIso(altarGx - 0.42, altarGy + 3.25);
 
   ctx.save();
-  // Thảm đỏ viền vàng theo đúng phối cảnh Isometric
+  // Thảm lễ đường viền vàng theo đúng phối cảnh Isometric
   ctx.beginPath();
   ctx.moveTo(tl.x, tl.y);
   ctx.lineTo(tr.x, tr.y);
@@ -212,9 +305,9 @@ function drawWeddingCarpetAndStage(
   ctx.closePath();
 
   const carpetGrad = ctx.createLinearGradient(tl.x, tl.y, br.x, br.y);
-  carpetGrad.addColorStop(0, '#be123c');
-  carpetGrad.addColorStop(0.5, '#e11d48');
-  carpetGrad.addColorStop(1, '#9f1239');
+  carpetGrad.addColorStop(0, th.carpetTop);
+  carpetGrad.addColorStop(0.5, th.carpetMid);
+  carpetGrad.addColorStop(1, th.carpetBot);
   ctx.fillStyle = carpetGrad;
   ctx.fill();
   ctx.strokeStyle = '#fde047';
@@ -523,11 +616,12 @@ function drawSpriteOrFallback(
   y: number,
   fallbackColor: string,
   extraScale = 1,
-  withShadow = true
+  withShadow = true,
+  groundLift = 0
 ): void {
-  const ok = drawSpriteBottomCenter(ctx, id, x, y, extraScale, withShadow);
+  const ok = drawSpriteBottomCenter(ctx, id, x, y, extraScale, withShadow, groundLift);
   if (!ok) {
-    if (withShadow) drawContactShadow(ctx, x, y + 4, 26 * extraScale, 11 * extraScale);
+    if (withShadow) drawContactShadow(ctx, x, y + groundLift + 4, 26 * extraScale, 11 * extraScale);
     ctx.save();
     ctx.fillStyle = fallbackColor;
     ctx.strokeStyle = FARM_PALETTE.woodDark;
@@ -566,6 +660,7 @@ export function renderIsometricFarmFrame(params: IsoRenderParams): HitTargetBox[
     isNight,
     tetMode,
     isMarried,
+    wedding,
     weather = 'sunny',
     coopBanhChung,
     weddingCeremony,
@@ -575,26 +670,26 @@ export function renderIsometricFarmFrame(params: IsoRenderParams): HitTargetBox[
   const lightSources: Array<{ x: number; y: number; radius: number }> = [];
   const gridSize = getMapGridSize(farm.landTier || 0);
 
-  // 1. NỀN TRỜI NGÀY / ĐÊM / LỄ HỘI TẾT
+  // 1. NỀN ĐỒNG CỎ LIỀN MẠCH (Không viền cắt lơ lửng, không bàn cờ!)
   const bgGrad = ctx.createLinearGradient(0, 0, 0, height);
   if (tetMode && isNight) {
-    bgGrad.addColorStop(0, '#2a0820');
-    bgGrad.addColorStop(1, '#4c0519');
+    bgGrad.addColorStop(0, '#1e1022');
+    bgGrad.addColorStop(1, '#2b121c');
   } else if (tetMode) {
-    bgGrad.addColorStop(0, '#fda4af');
-    bgGrad.addColorStop(1, '#fef08a');
+    bgGrad.addColorStop(0, '#72bd42');
+    bgGrad.addColorStop(1, '#68b439');
   } else if (isNight) {
-    bgGrad.addColorStop(0, '#0f172a');
-    bgGrad.addColorStop(1, '#1e1b4b');
+    bgGrad.addColorStop(0, '#142419');
+    bgGrad.addColorStop(1, '#0d1a12');
   } else if (isStealthActive) {
-    bgGrad.addColorStop(0, '#3b0764');
-    bgGrad.addColorStop(1, '#581c87');
+    bgGrad.addColorStop(0, '#2c163d');
+    bgGrad.addColorStop(1, '#1e102b');
   } else if (isVisiting) {
-    bgGrad.addColorStop(0, '#bae6fd');
-    bgGrad.addColorStop(1, '#fef3c7');
+    bgGrad.addColorStop(0, '#72bc42');
+    bgGrad.addColorStop(1, '#66ae38');
   } else {
-    bgGrad.addColorStop(0, '#7dd3fc');
-    bgGrad.addColorStop(1, '#bae6fd');
+    bgGrad.addColorStop(0, '#73be43');
+    bgGrad.addColorStop(1, '#6ab43b');
   }
   ctx.fillStyle = bgGrad;
   ctx.fillRect(0, 0, width, height);
@@ -604,62 +699,80 @@ export function renderIsometricFarmFrame(params: IsoRenderParams): HitTargetBox[
   ctx.scale(zoom, zoom);
   ctx.translate(-camX, -camY);
 
-  // 2. ĐỊA HÌNH ISOMETRIC CƠ BẢN (Cỏ + Sông + Bờ cát + Đường làng — tự mở rộng theo landTier!)
+  // Vẽ sông & bờ cát liền mạch vượt khỏi mép màn hình (cỏ đồng quê hoà tan tự nhiên 100%)
+  for (let ogy = -5; ogy < gridSize + 5; ogy++) {
+    for (let ogx = -4; ogx < gridSize + 5; ogx++) {
+      const inMain = ogx >= 0 && ogx < gridSize && ogy >= 0 && ogy < gridSize;
+      if (inMain) continue;
+      if (ogx === 0 || ogx === 1) {
+        const { x, y } = gridToIso(ogx, ogy);
+        drawIsoDiamondPath(ctx, x, y, ISO_TILE_W + 2, ISO_TILE_H + 1);
+        ctx.fillStyle = ogx === 0 ? FARM_PALETTE.riverWater : FARM_PALETTE.sandShore;
+        ctx.fill();
+      } else {
+        const { x, y } = gridToIso(ogx, ogy);
+        drawIsoDiamondPath(ctx, x, y, ISO_TILE_W + 1, ISO_TILE_H + 0.5);
+        ctx.fillStyle = (ogx + ogy) % 2 === 0 ? '#74C348' : '#6EBC43';
+        ctx.fill();
+        drawSeededMeadowDetails(ctx, ogx, ogy, x, y, false);
+      }
+    }
+  }
+
+  const bPosPre = { ...DEFAULT_BUILDING_POSITIONS, ...(farm.buildingPositions || {}) };
+  const hPosPre = bPosPre.house || { gx: 3, gy: 3 };
+  const placedPre = Array.isArray(farm.placedStructures) ? farm.placedStructures : [];
+
+  // 2. ĐỊA HÌNH ĐỒNG CỎ TỰ NHIÊN (#74C348 / #6EBC43 DỊU MẮT) + SÔNG + ĐƯỜNG LÀNG LIỀN MẠCH
+  const isPlacing =
+    !isVisiting &&
+    (toolMode.kind === 'move_building' ||
+      toolMode.kind === 'move_plot' ||
+      toolMode.kind === 'place_structure' ||
+      toolMode.kind === 'move_structure' ||
+      toolMode.kind === 'place_deco');
+  const showEditGrid = isPlacing || (!isVisiting && toolMode.kind === 'plant');
+
   for (let gy = 0; gy < gridSize; gy++) {
     for (let gx = 0; gx < gridSize; gx++) {
       const { x, y } = gridToIso(gx, gy);
       const isRiver = gx === 0;
       const isShore = gx === 1;
 
-      if (gx === gridSize - 1 || gy === gridSize - 1) {
-        ctx.beginPath();
-        ctx.moveTo(x - ISO_TILE_W / 2, y);
-        ctx.lineTo(x, y + ISO_TILE_H / 2);
-        ctx.lineTo(x + ISO_TILE_W / 2, y);
-        ctx.lineTo(x + ISO_TILE_W / 2, y + 14);
-        ctx.lineTo(x, y + ISO_TILE_H / 2 + 14);
-        ctx.lineTo(x - ISO_TILE_W / 2, y + 14);
-        ctx.closePath();
-        ctx.fillStyle = FARM_PALETTE.earthRim;
-        ctx.fill();
-      }
-
-      drawIsoDiamondPath(ctx, x, y);
-      if (isRiver) {
-        ctx.fillStyle = FARM_PALETTE.riverWater;
-        ctx.fill();
-        ctx.strokeStyle = FARM_PALETTE.riverRipple;
-        ctx.lineWidth = 1.6;
-        const wy = y + Math.sin(timeSec * 2 + gy) * 6;
-        ctx.beginPath();
-        ctx.moveTo(x - 14, wy);
-        ctx.lineTo(x + 12, wy + 5);
-        ctx.stroke();
-      } else if (isShore) {
-        ctx.fillStyle = FARM_PALETTE.sandShore;
-        ctx.fill();
-      } else {
-        const isExpandedZone = gx >= ISO_COLS || gy >= ISO_ROWS;
-        ctx.fillStyle = isExpandedZone
-          ? (gx + gy) % 2 === 0
-            ? '#84cc16'
-            : '#65a30d'
-          : (gx + gy) % 2 === 0
-          ? FARM_PALETTE.grassLight
-          : FARM_PALETTE.grassDark;
-        ctx.fill();
-      }
-
-      const roadId = getRoadSpriteAt(gx, gy);
-      if (roadId && !isRiver) {
-        if (!drawSpriteBottomCenter(ctx, roadId, x, y, 1, false)) {
-          drawIsoDiamondPath(ctx, x, y, ISO_TILE_W - 6, ISO_TILE_H - 3);
-          ctx.fillStyle = roadId === 'duong_da' ? '#cbd5e1' : FARM_PALETTE.dirtPath;
+      if (isRiver || isShore) {
+        drawIsoDiamondPath(ctx, x, y, ISO_TILE_W + 1.5, ISO_TILE_H + 1);
+        if (isRiver) {
+          ctx.fillStyle = FARM_PALETTE.riverWater;
           ctx.fill();
+          ctx.strokeStyle = FARM_PALETTE.riverRipple;
+          ctx.lineWidth = 1.6;
+          const wy = y + Math.sin(timeSec * 2 + gy) * 6;
+          ctx.beginPath();
+          ctx.moveTo(x - 14, wy);
+          ctx.lineTo(x + 12, wy + 5);
+          ctx.stroke();
+        } else {
+          ctx.fillStyle = FARM_PALETTE.sandShore;
+          ctx.fill();
+        }
+      } else {
+        drawIsoDiamondPath(ctx, x, y, ISO_TILE_W + 0.8, ISO_TILE_H + 0.4);
+        ctx.fillStyle = (gx + gy) % 2 === 0 ? '#74C348' : '#6EBC43';
+        ctx.fill();
+
+        if (!getRoadKindAt(gx, gy)) {
+          const nearRoad =
+            Boolean(getRoadKindAt(gx - 1, gy)) ||
+            Boolean(getRoadKindAt(gx + 1, gy)) ||
+            Boolean(getRoadKindAt(gx, gy - 1)) ||
+            Boolean(getRoadKindAt(gx, gy + 1));
+          const nearHouse = Math.hypot(gx - hPosPre.gx, gy - hPosPre.gy) <= 2.3;
+          const nearStruct = placedPre.some((s) => Math.hypot(gx - s.gx, gy - s.gy) <= 2.2);
+          drawSeededMeadowDetails(ctx, gx, gy, x, y, nearRoad || nearHouse || nearStruct);
         }
       }
 
-      if (!isVisiting && toolMode.kind === 'move_plot' && !isRiver) {
+      if (showEditGrid && !isRiver) {
         drawIsoDiamondPath(ctx, x, y, ISO_TILE_W - 2, ISO_TILE_H - 1);
         ctx.strokeStyle = 'rgba(255, 255, 255, 0.24)';
         ctx.lineWidth = 1;
@@ -668,14 +781,8 @@ export function renderIsometricFarmFrame(params: IsoRenderParams): HitTargetBox[
     }
   }
 
-  // Highlight ô đất khi đang đặt công trình / dời nhà / dời đất / đặt trang trí
-  const isPlacing =
-    !isVisiting &&
-    (toolMode.kind === 'move_building' ||
-      toolMode.kind === 'move_plot' ||
-      toolMode.kind === 'place_structure' ||
-      toolMode.kind === 'move_structure' ||
-      toolMode.kind === 'place_deco');
+  // Vẽ toàn bộ mạng lưới đường đất & đường đá liền mạch (nền #C99E67 / #8FA858 + sprite scale 1.12)
+  drawContinuousRoadNetwork(ctx, gridSize);
 
   const unlockedPlotsPre = getUnlockedPlotCount(
     farm.buildings?.house,
@@ -683,8 +790,6 @@ export function renderIsometricFarmFrame(params: IsoRenderParams): HitTargetBox[
     farm.landTier ?? 0,
     farm.extraPlotsBought ?? 0
   );
-  const bPosPre = { ...DEFAULT_BUILDING_POSITIONS, ...(farm.buildingPositions || {}) };
-  const hPosPre = bPosPre.house || { gx: 3, gy: 3 };
 
   if (
     hoverCell &&
@@ -697,7 +802,10 @@ export function renderIsometricFarmFrame(params: IsoRenderParams): HitTargetBox[
     const hp = gridToIso(hoverCell.gx, hoverCell.gy);
     const hitsHouse =
       Math.abs(hoverCell.gx - hPosPre.gx) <= 0.6 && Math.abs(hoverCell.gy - hPosPre.gy) <= 0.6;
-    const swapPlotIdx =
+    const hitsStruct = (farm.placedStructures || []).some(
+      (s) => Math.round(s.gx) === hoverCell.gx && Math.round(s.gy) === hoverCell.gy
+    );
+    const occupiedPlotIdx =
       toolMode.kind === 'move_plot'
         ? ISO_PLOT_CELLS.findIndex(([defGx, defGy], idx) => {
             if (idx >= unlockedPlotsPre || idx === toolMode.plotIndex) return false;
@@ -707,14 +815,12 @@ export function renderIsometricFarmFrame(params: IsoRenderParams): HitTargetBox[
             return px === hoverCell.gx && py === hoverCell.gy;
           })
         : -1;
+    const blocked = hitsHouse || hitsStruct || occupiedPlotIdx >= 0;
 
     drawIsoDiamondPath(ctx, hp.x, hp.y, ISO_TILE_W - 6, ISO_TILE_H - 3);
-    if (hitsHouse) {
+    if (blocked) {
       ctx.fillStyle = 'rgba(239, 68, 68, 0.42)';
       ctx.strokeStyle = '#dc2626';
-    } else if (swapPlotIdx >= 0) {
-      ctx.fillStyle = 'rgba(14, 165, 233, 0.42)';
-      ctx.strokeStyle = '#0284c7';
     } else {
       ctx.fillStyle = 'rgba(34, 197, 94, 0.42)';
       ctx.strokeStyle = '#16a34a';
@@ -724,18 +830,22 @@ export function renderIsometricFarmFrame(params: IsoRenderParams): HitTargetBox[
     ctx.stroke();
 
     if (toolMode.kind === 'move_plot') {
-      const lbl = hitsHouse
-        ? '🚫 Vướng nhà'
-        : swapPlotIdx >= 0
-        ? `🔄 Đổi #${swapPlotIdx + 1}`
-        : `📍 Đặt (${hoverCell.gx},${hoverCell.gy})`;
+      if (!blocked) {
+        ctx.save();
+        ctx.globalAlpha = 0.65;
+        drawSpriteBottomCenter(ctx, 'dat', hp.x, hp.y, 1, false);
+        ctx.restore();
+      }
+      const lbl = blocked
+        ? '🚫 Kín chỗ'
+        : `📍 Đặt ô vào (${hoverCell.gx},${hoverCell.gy})`;
       drawRoundedTag(
         ctx,
         hp.x,
         hp.y - 34,
         lbl,
-        hitsHouse ? '#fee2e2' : swapPlotIdx >= 0 ? '#e0f2fe' : '#dcfce7',
-        hitsHouse ? '#dc2626' : swapPlotIdx >= 0 ? '#0284c7' : '#16a34a',
+        blocked ? '#fee2e2' : '#dcfce7',
+        blocked ? '#dc2626' : '#16a34a',
         '#0f172a'
       );
     }
@@ -762,7 +872,7 @@ export function renderIsometricFarmFrame(params: IsoRenderParams): HitTargetBox[
   const altarGy = weddingCeremony?.active ? weddingCeremony.altarGy : gateStruct ? gateStruct.gy : 5;
 
   if (showWeddingVenue) {
-    drawWeddingCarpetAndStage(ctx, altarGx, altarGy, timeSec);
+    drawWeddingCarpetAndStage(ctx, altarGx, altarGy, timeSec, wedding?.theme || 'royal_red');
   }
 
   // 3. HÀNG ĐỢI PAINTER'S ALGORITHM (Z-SORTING THEO gx + gy)
@@ -786,12 +896,208 @@ export function renderIsometricFarmFrame(params: IsoRenderParams): HitTargetBox[
     },
   });
 
-  // NHÀ CHÍNH (Luôn có từ Level 0, nâng cấp 1->4, hiển thị giàn giáo khi đang nâng cấp!)
+  // Helper vẽ Sân Đá & Tường Rào Bảo Vệ / Thành Trì theo cấp Nhà (Lv.1 -> Lv.7)
+  const drawHouseBackCompound = (px: number, py: number, lv: number) => {
+    if (lv >= 2) {
+      // Sân lát đá / cẩm thạch dưới chân nhà
+      ctx.save();
+      drawIsoDiamondPath(ctx, px, py + 4, lv >= 6 ? 186 : lv >= 4 ? 168 : 148, lv >= 6 ? 93 : lv >= 4 ? 84 : 74);
+      ctx.fillStyle =
+        lv >= 7
+          ? 'rgba(253, 230, 138, 0.52)'
+          : lv >= 5
+          ? 'rgba(226, 232, 240, 0.65)'
+          : 'rgba(214, 211, 209, 0.58)';
+      ctx.fill();
+      ctx.strokeStyle = lv >= 7 ? '#eab308' : lv >= 4 ? '#64748b' : '#9ca3af';
+      ctx.lineWidth = lv >= 5 ? 2 : 1.3;
+      ctx.stroke();
+      ctx.restore();
+    }
+    if (lv >= 7) {
+      // Hào quang Hoàng Kim dưới nền Cung Điện Lv.7
+      ctx.save();
+      const pulse = 0.72 + Math.sin(timeSec * 2.8) * 0.28;
+      const gAura = ctx.createRadialGradient(px, py - 24, 16, px, py - 24, 118);
+      gAura.addColorStop(0, `rgba(250, 204, 21, ${0.38 * pulse})`);
+      gAura.addColorStop(1, 'rgba(250, 204, 21, 0)');
+      ctx.fillStyle = gAura;
+      ctx.beginPath();
+      ctx.ellipse(px, py - 20, 116, 62, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
+    if (lv >= 3) {
+      // 2 Cạnh Tường / Hàng Rào phía SAU (Top-Left -> Top, Top -> Top-Right)
+      const hw = lv >= 6 ? 92 : lv >= 4 ? 84 : 74;
+      const hh = hw / 2;
+      const wallH = lv >= 7 ? 24 : lv >= 6 ? 21 : lv >= 5 ? 18 : lv >= 4 ? 14 : 11;
+      const topX = px;
+      const topY = py - hh + 4;
+      const leftX = px - hw;
+      const leftY = py + 4;
+      const rightX = px + hw;
+      const rightY = py + 4;
+
+      const drawWallFace = (x1: number, y1: number, x2: number, y2: number) => {
+        ctx.save();
+        ctx.beginPath();
+        ctx.moveTo(x1, y1);
+        ctx.lineTo(x2, y2);
+        ctx.lineTo(x2, y2 - wallH);
+        ctx.lineTo(x1, y1 - wallH);
+        ctx.closePath();
+        ctx.fillStyle =
+          lv >= 7
+            ? '#fef08a'
+            : lv >= 5
+            ? '#cbd5e1'
+            : lv >= 4
+            ? '#94a3b8'
+            : '#b45309';
+        ctx.fill();
+        ctx.strokeStyle = lv >= 7 ? '#b45309' : lv >= 4 ? '#334155' : '#78350f';
+        ctx.lineWidth = 1.6;
+        ctx.stroke();
+        // Mái gạch / vàng trên đầu tường
+        ctx.strokeStyle = lv >= 7 ? '#eab308' : lv >= 5 ? '#b91c1c' : lv >= 4 ? '#cbd5e1' : '#f59e0b';
+        ctx.lineWidth = lv >= 5 ? 2.6 : 1.8;
+        ctx.beginPath();
+        ctx.moveTo(x1, y1 - wallH);
+        ctx.lineTo(x2, y2 - wallH);
+        ctx.stroke();
+        ctx.restore();
+      };
+      drawWallFace(leftX, leftY, topX, topY);
+      drawWallFace(topX, topY, rightX, rightY);
+
+      // Tháp canh phía sau ở Lv.6-7
+      if (lv >= 6) {
+        const drawBackTower = (tx: number, ty: number) => {
+          ctx.save();
+          ctx.fillStyle = lv >= 7 ? '#fde047' : '#cbd5e1';
+          ctx.strokeStyle = lv >= 7 ? '#b45309' : '#334155';
+          ctx.lineWidth = 1.6;
+          ctx.fillRect(tx - 8, ty - 42, 16, 42);
+          ctx.strokeRect(tx - 8, ty - 42, 16, 42);
+          ctx.fillStyle = lv >= 7 ? '#f59e0b' : '#b91c1c';
+          ctx.beginPath();
+          ctx.moveTo(tx - 11, ty - 42);
+          ctx.lineTo(tx, ty - 58);
+          ctx.lineTo(tx + 11, ty - 42);
+          ctx.closePath();
+          ctx.fill();
+          ctx.stroke();
+          ctx.restore();
+        };
+        drawBackTower(topX, topY);
+      }
+    }
+  };
+
+  const drawHouseFrontCompound = (px: number, py: number, lv: number) => {
+    if (lv < 3) return;
+    const hw = lv >= 6 ? 92 : lv >= 4 ? 84 : 74;
+    const hh = hw / 2;
+    const wallH = lv >= 7 ? 22 : lv >= 6 ? 19 : lv >= 5 ? 16 : lv >= 4 ? 13 : 10;
+    const leftX = px - hw;
+    const leftY = py + 4;
+    const rightX = px + hw;
+    const rightY = py + 4;
+    const botX = px;
+    const botY = py + hh + 4;
+
+    const drawFrontSeg = (x1: number, y1: number, x2: number, y2: number, openGapAtEnd: boolean) => {
+      const gx2 = openGapAtEnd ? x1 + (x2 - x1) * 0.72 : x2;
+      const gy2 = openGapAtEnd ? y1 + (y2 - y1) * 0.72 : y2;
+      ctx.save();
+      ctx.beginPath();
+      ctx.moveTo(x1, y1);
+      ctx.lineTo(gx2, gy2);
+      ctx.lineTo(gx2, gy2 - wallH);
+      ctx.lineTo(x1, y1 - wallH);
+      ctx.closePath();
+      ctx.fillStyle =
+        lv >= 7 ? '#fde68a' : lv >= 5 ? '#94a3b8' : lv >= 4 ? '#64748b' : '#92400e';
+      ctx.fill();
+      ctx.strokeStyle = lv >= 7 ? '#92400e' : lv >= 4 ? '#1e293b' : '#451a03';
+      ctx.lineWidth = 1.6;
+      ctx.stroke();
+      // Răng cưa / viền thành
+      if (lv >= 5) {
+        for (let k = 0; k < 3; k++) {
+          const t = (k + 0.3) / 3.2;
+          const mx = x1 + (gx2 - x1) * t;
+          const my = y1 + (gy2 - y1) * t;
+          ctx.fillStyle = lv >= 7 ? '#eab308' : '#e2e8f0';
+          ctx.fillRect(mx - 3, my - wallH - 4, 6, 4);
+        }
+      }
+      ctx.restore();
+    };
+    // Để chừa khoảng cổng chính phía trước dưới
+    drawFrontSeg(leftX, leftY, botX, botY, true);
+    drawFrontSeg(rightX, rightY, botX, botY, true);
+
+    // Hai trụ cổng bảo vệ + đèn lồng / tháp canh mặt tiền
+    const drawGatePillar = (tx: number, ty: number) => {
+      ctx.save();
+      const tall = lv >= 5 ? 36 : 22;
+      ctx.fillStyle = lv >= 7 ? '#fde047' : lv >= 4 ? '#cbd5e1' : '#92400e';
+      ctx.strokeStyle = lv >= 7 ? '#92400e' : lv >= 4 ? '#1e293b' : '#451a03';
+      ctx.lineWidth = 1.6;
+      ctx.fillRect(tx - 6, ty - tall, 12, tall);
+      ctx.strokeRect(tx - 6, ty - tall, 12, tall);
+      if (lv >= 5) {
+        // Chóp tháp canh nhọn
+        ctx.fillStyle = lv >= 7 ? '#f59e0b' : '#dc2626';
+        ctx.beginPath();
+        ctx.moveTo(tx - 9, ty - tall);
+        ctx.lineTo(tx, ty - tall - 14);
+        ctx.lineTo(tx + 9, ty - tall);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+      } else {
+        // Đèn trụ cổng
+        ctx.fillStyle = '#fde047';
+        ctx.beginPath();
+        ctx.arc(tx, ty - tall - 3, 4, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.restore();
+    };
+
+    const pLeftX = leftX + (botX - leftX) * 0.72;
+    const pLeftY = leftY + (botY - leftY) * 0.72;
+    const pRightX = rightX + (botX - rightX) * 0.72;
+    const pRightY = rightY + (botY - rightY) * 0.72;
+    drawGatePillar(pLeftX, pLeftY);
+    drawGatePillar(pRightX, pRightY);
+    if (lv >= 5) {
+      drawGatePillar(leftX, leftY);
+      drawGatePillar(rightX, rightY);
+    }
+    if (lv >= 6) {
+      // Cổng vòm & thảm đỏ hoàng gia
+      ctx.save();
+      ctx.strokeStyle = lv >= 7 ? '#eab308' : '#b91c1c';
+      ctx.lineWidth = 4;
+      ctx.beginPath();
+      ctx.moveTo(pLeftX, pLeftY - 34);
+      ctx.quadraticCurveTo(botX, botY - 56, pRightX, pRightY - 34);
+      ctx.stroke();
+      ctx.restore();
+    }
+    lightSources.push({ x: botX, y: botY - 26, radius: 75 });
+  };
+
+  // NHÀ CHÍNH (Luôn có từ Level 0, nâng cấp Lv.1 -> Lv.7, có Tường rào & Tháp canh bảo vệ!)
   const b = farm.buildings || { house: 1, garden: 1, barn: 1, slaughterhouse: 1 };
   const bPos = { ...DEFAULT_BUILDING_POSITIONS, ...(farm.buildingPositions || {}) };
   const hgx = bPos.house?.gx ?? 3;
   const hgy = bPos.house?.gy ?? 3;
-  const hLv = Math.min(4, Math.max(1, Number(b.house || 1)));
+  const hLv = Math.min(7, Math.max(1, Number(b.house || 1)));
   const upg = farm.upgradingBuilding;
   const houseUpgrading = Boolean(upg && upg.buildingId === 'house' && upg.readyAt > nowMs);
 
@@ -800,19 +1106,22 @@ export function renderIsometricFarmFrame(params: IsoRenderParams): HitTargetBox[
     draw: () => {
       const p = gridToIso(hgx, hgy);
       const hSprite = getHouseSpriteByLevel(hLv);
+      const hScale = hLv >= 7 ? 1.24 : hLv === 6 ? 1.18 : hLv === 5 ? 1.12 : hLv === 4 ? 1.06 : 1;
       if (houseUpgrading && upg) {
+        drawHouseBackCompound(p.x, p.y, hLv);
         ctx.save();
         ctx.globalAlpha = 0.55;
-        drawSpriteOrFallback(ctx, hSprite, p.x, p.y, FARM_PALETTE.wallRed, 1, true);
+        drawSpriteOrFallback(ctx, hSprite, p.x, p.y, FARM_PALETTE.wallRed, hScale, true);
         ctx.restore();
+        drawHouseFrontCompound(p.x, p.y, hLv);
         const rem = Math.max(1, Math.ceil((upg.readyAt - nowMs) / 1000));
         const pct = Math.max(0.05, (nowMs - upg.startedAt) / Math.max(1, upg.readyAt - upg.startedAt));
         drawConstructionSiteOverlay(ctx, p.x, p.y, timeSec, `🚧 Nâng Lv.${upg.targetLevel}: ${rem}s`, pct);
         hitBoxes.push({
           minX: p.x - 66,
           maxX: p.x + 66,
-          minY: p.y - 118,
-          maxY: p.y + 22,
+          minY: p.y - 124,
+          maxY: p.y + 24,
           sortDepth: hgx + hgy + 0.45,
           payload: {
             type: 'construction',
@@ -828,23 +1137,38 @@ export function renderIsometricFarmFrame(params: IsoRenderParams): HitTargetBox[
         return;
       }
 
-      drawSpriteOrFallback(ctx, hSprite, p.x, p.y, FARM_PALETTE.wallRed, 1, true);
+      drawHouseBackCompound(p.x, p.y, hLv);
+      drawSpriteOrFallback(ctx, hSprite, p.x, p.y, FARM_PALETTE.wallRed, hScale, true);
+      drawHouseFrontCompound(p.x, p.y, hLv);
       lightSources.push({
         x: p.x,
         y: p.y + (SPRITE_CONFIG[hSprite].lightOffsetY ?? -50),
-        radius: 105,
+        radius: 105 + hLv * 10,
       });
+      const houseTag =
+        hLv >= 7
+          ? `👑 Cung Điện Lv.${hLv}`
+          : hLv >= 5
+          ? `🏰 Pháo Đài Lv.${hLv}`
+          : hLv >= 3
+          ? `🛡️ Nhà Rào Lv.${hLv}`
+          : isMarried
+          ? `💍 Nhà Lv.${hLv}`
+          : `🏡 Nhà Lv.${hLv}`;
       drawRoundedTag(
         ctx,
         p.x,
-        p.y - 122,
-        isMarried ? `💍 Nhà Lv.${hLv}` : `🏡 Nhà Lv.${hLv}`
+        p.y - 120 - (hScale - 1) * 90,
+        houseTag,
+        hLv >= 7 ? '#fef08a' : hLv >= 5 ? '#e0e7ff' : '#fffbeb',
+        hLv >= 7 ? '#ca8a04' : hLv >= 5 ? '#4338ca' : '#b45309',
+        '#451a03'
       );
       hitBoxes.push({
-        minX: p.x - 66,
-        maxX: p.x + 66,
-        minY: p.y - 118,
-        maxY: p.y + 22,
+        minX: p.x - 70,
+        maxX: p.x + 70,
+        minY: p.y - 130,
+        maxY: p.y + 26,
         sortDepth: hgx + hgy + 0.45,
         payload: { type: 'building', id: 'house', gx: hgx, gy: hgy },
       });
@@ -1079,7 +1403,16 @@ export function renderIsometricFarmFrame(params: IsoRenderParams): HitTargetBox[
           const p = gridToIso(altarGx, altarGy);
           drawSpriteOrFallback(ctx, 'le_duong', p.x, p.y, '#be123c', 1.12, true);
           lightSources.push({ x: p.x, y: p.y - 68, radius: 145 });
-          drawRoundedTag(ctx, p.x, p.y - 126, '💒 Lễ Đường Thành Thân', '#ffe4e6', '#be123c', '#881337');
+          const ringLv = Math.max(1, Number(wedding?.ringLevel || 1));
+          drawRoundedTag(
+            ctx,
+            p.x,
+            p.y - 126,
+            isMarried ? `💒 Lễ Đường • 💍 Lv.${ringLv}` : '💒 Lễ Đường Thành Thân',
+            '#ffe4e6',
+            '#be123c',
+            '#881337'
+          );
           hitBoxes.push({
             minX: p.x - 66,
             maxX: p.x + 66,
@@ -1089,6 +1422,31 @@ export function renderIsometricFarmFrame(params: IsoRenderParams): HitTargetBox[
             payload: { type: 'open_panel', panel: 'wedding' },
           });
         },
+      });
+    }
+
+    // Dàn khách mời thú cưng đứng hai bên thảm đỏ chúc mừng khi diễn Nghi Thức!
+    if (ceremonyActive) {
+      const guests: Array<{ gx: number; gy: number; sp: FarmSpriteId; cheers: string }> = [
+        { gx: altarGx - 0.85, gy: altarGy + 1.05, sp: 'cuu', cheers: '💖' },
+        { gx: altarGx + 0.85, gy: altarGy + 1.05, sp: 'ngong_vang', cheers: '🥂' },
+        { gx: altarGx - 0.88, gy: altarGy + 2.35, sp: 'cho', cheers: '👏' },
+        { gx: altarGx + 0.88, gy: altarGy + 2.35, sp: 'ga', cheers: '🎊' },
+      ];
+      guests.forEach((g, gIdx) => {
+        queue.push({
+          depth: g.gx + g.gy + 0.29,
+          draw: () => {
+            const gp = gridToIso(g.gx, g.gy);
+            const jump = Math.abs(Math.sin(timeSec * 5.2 + gIdx)) * 6;
+            drawSpriteOrFallback(ctx, g.sp, gp.x, gp.y - jump, '#fbbf24', 0.78, true, jump);
+            ctx.save();
+            ctx.font = '13px sans-serif';
+            ctx.textAlign = 'center';
+            ctx.fillText(g.cheers, gp.x, gp.y - 40 - jump);
+            ctx.restore();
+          },
+        });
       });
     }
 
@@ -1159,6 +1517,42 @@ export function renderIsometricFarmFrame(params: IsoRenderParams): HitTargetBox[
     farm.landTier ?? 0,
     farm.extraPlotsBought ?? 0
   );
+
+  // Vẽ lớp nền đất canh tác liền khối dưới các luống đất để luống cắm sâu vào lòng đất (không nổi cục rời trên cỏ!)
+  const activePlotCoords: Array<{ px: number; py: number }> = [];
+  ISO_PLOT_CELLS.forEach(([defGx, defGy], idx) => {
+    if (idx >= unlockedPlots) return;
+    const plot = farm.plots?.[idx];
+    const px = plot?.gx !== undefined ? plot.gx : defGx;
+    const py = plot?.gy !== undefined ? plot.gy : defGy;
+    activePlotCoords.push({ px, py });
+  });
+  if (activePlotCoords.length > 0) {
+    ctx.save();
+    activePlotCoords.forEach(({ px, py }) => {
+      const p = gridToIso(px, py);
+      drawIsoDiamondPath(ctx, p.x, p.y + 2, 114, 57);
+      ctx.fillStyle = 'rgba(68, 40, 16, 0.36)';
+      ctx.fill();
+      drawIsoDiamondPath(ctx, p.x, p.y + 1, 108, 54);
+      ctx.fillStyle = 'rgba(88, 54, 24, 0.65)';
+      ctx.fill();
+    });
+    for (let i = 0; i < activePlotCoords.length; i++) {
+      for (let j = i + 1; j < activePlotCoords.length; j++) {
+        const a = activePlotCoords[i];
+        const bPlot = activePlotCoords[j];
+        if (Math.abs(a.px - bPlot.px) + Math.abs(a.py - bPlot.py) <= 1.25) {
+          const midP = gridToIso((a.px + bPlot.px) / 2, (a.py + bPlot.py) / 2);
+          drawIsoDiamondPath(ctx, midP.x, midP.y + 1, 58, 29);
+          ctx.fillStyle = 'rgba(88, 54, 24, 0.55)';
+          ctx.fill();
+        }
+      }
+    }
+    ctx.restore();
+  }
+
   ISO_PLOT_CELLS.forEach(([defGx, defGy], idx) => {
     if (idx >= unlockedPlots) return;
     const plot = farm.plots?.[idx];
@@ -1169,11 +1563,38 @@ export function renderIsometricFarmFrame(params: IsoRenderParams): HitTargetBox[
       depth: px + py + 0.22,
       draw: () => {
         const p = gridToIso(px, py);
+        // Làm dày 2 cạnh dưới của hình thoi đất trồng cây (dịch 3px xuống dưới tạo độ dày bám cỏ)
+        const hw = 54;
+        const hh = 27;
+        ctx.save();
+        ctx.fillStyle = 'rgba(45, 25, 10, 0.35)';
+        ctx.beginPath();
+        ctx.moveTo(p.x - hw, p.y);
+        ctx.lineTo(p.x, p.y + hh);
+        ctx.lineTo(p.x + hw, p.y);
+        ctx.lineTo(p.x + hw, p.y + 3);
+        ctx.lineTo(p.x, p.y + hh + 3.5);
+        ctx.lineTo(p.x - hw, p.y + 3);
+        ctx.closePath();
+        ctx.fill();
+        ctx.restore();
+
         if (!drawSpriteBottomCenter(ctx, 'dat', p.x, p.y, 1, false)) {
           drawIsoDiamondPath(ctx, p.x, p.y, 88, 44);
           ctx.fillStyle = FARM_PALETTE.woodDark;
           ctx.fill();
         }
+        // Cụm cỏ rêu #579E32 ôm nhẹ mép đất phía trước để luống cắm chắc vào đồng cỏ
+        ctx.save();
+        ctx.strokeStyle = '#579E32';
+        ctx.lineWidth = 1.6;
+        ctx.beginPath();
+        ctx.moveTo(p.x - 16, p.y + 24);
+        ctx.lineTo(p.x - 18, p.y + 19);
+        ctx.moveTo(p.x + 15, p.y + 23);
+        ctx.lineTo(p.x + 17, p.y + 18);
+        ctx.stroke();
+        ctx.restore();
         if ((plot?.soilLv || 1) >= 2) {
           ctx.save();
           drawIsoDiamondPath(ctx, p.x, p.y, 92, 46);
@@ -1221,7 +1642,7 @@ export function renderIsometricFarmFrame(params: IsoRenderParams): HitTargetBox[
           ctx.stroke();
           ctx.restore();
           if (isSelectedMove) {
-            drawRoundedTag(ctx, p.x, p.y - 42, `✋ Đang dời #${idx + 1}`, '#fef3c7', '#d97706', '#78350f');
+            drawRoundedTag(ctx, p.x, p.y - 42, `✋ Dời Ô ${idx + 1}`, '#fef3c7', '#d97706', '#78350f');
           }
         }
         if (plot?.cropId) {
@@ -1274,6 +1695,21 @@ export function renderIsometricFarmFrame(params: IsoRenderParams): HitTargetBox[
   const barnBaseGx = barnStruct ? barnStruct.gx : 2;
   const barnBaseGy = barnStruct ? barnStruct.gy : 6;
 
+  if (hasBarnBuilt) {
+    // Bãi cỏ đất chăn thả thú chuyển mờ mềm tự nhiên (không đóng khung thoi sắc cạnh)
+    const penCenter = gridToIso(barnBaseGx + 0.25, barnBaseGy + 1.65);
+    ctx.save();
+    const penGrad = ctx.createRadialGradient(penCenter.x, penCenter.y, 18, penCenter.x, penCenter.y, 118);
+    penGrad.addColorStop(0, 'rgba(176, 138, 78, 0.42)');
+    penGrad.addColorStop(0.65, 'rgba(166, 126, 74, 0.22)');
+    penGrad.addColorStop(1, 'rgba(150, 120, 68, 0)');
+    ctx.fillStyle = penGrad;
+    ctx.beginPath();
+    ctx.ellipse(penCenter.x, penCenter.y, 118, 59, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+  }
+
   Array.from({ length: unlockedBarns }, (_, idx) => idx).forEach((idx) => {
     const slot = farm.animals?.[idx];
     const prog = getAnimalProgress(slot, nowMs);
@@ -1296,7 +1732,8 @@ export function renderIsometricFarmFrame(params: IsoRenderParams): HitTargetBox[
             walkY - hop,
             '#fde047',
             0.78 + 0.22 * prog.pct,
-            true
+            true,
+            hop
           );
           if (prog.hungry) {
             drawRoundedTag(ctx, walkX, walkY - 48 - hop, '🌽 Đói!', '#fef3c7', '#b45309', '#78350f');
@@ -1314,13 +1751,28 @@ export function renderIsometricFarmFrame(params: IsoRenderParams): HitTargetBox[
             );
           }
         } else {
-          drawRoundedTag(ctx, p.x, p.y - 6, '+ Thú', '#fef9c3', '#a16207', '#713f12');
+          const isAnimalTool = !isVisiting && toolMode.kind === 'animal';
+          if (isAnimalTool) {
+            ctx.save();
+            drawIsoDiamondPath(ctx, p.x, p.y, 76, 38);
+            ctx.fillStyle = 'rgba(34, 197, 94, 0.28)';
+            ctx.strokeStyle = '#16a34a';
+            ctx.lineWidth = 2.4;
+            ctx.setLineDash([5, 4]);
+            ctx.fill();
+            ctx.stroke();
+            ctx.restore();
+            drawRoundedTag(ctx, p.x, p.y - 8, '🐾 Thả vào đây!', '#dcfce7', '#15803d', '#14532d');
+          } else {
+            drawRoundedTag(ctx, p.x, p.y - 6, '+ Thú', '#fef9c3', '#a16207', '#713f12');
+          }
         }
         hitBoxes.push({
-          minX: p.x - 36,
-          maxX: p.x + 36,
-          minY: p.y - 44,
-          maxY: p.y + 20,
+          minX: p.x - 40,
+          maxX: p.x + 40,
+          minY: p.y - 46,
+          maxY: p.y + 22,
+          diamond: !slot?.animalId ? { cx: p.x, cy: p.y, w: 76, h: 38 } : undefined,
           sortDepth: ax + ay + 0.32,
           payload: { type: 'animal', index: idx, gx: ax, gy: ay },
         });
@@ -1374,7 +1826,7 @@ export function renderIsometricFarmFrame(params: IsoRenderParams): HitTargetBox[
         draw: () => {
           const sp = gridToIso(sgx, sgy);
           const hop = isPaused ? 0 : Math.abs(Math.sin(timeSec * 4.8 + sIdx)) * 3.5;
-          drawSpriteOrFallback(ctx, spId, sp.x, sp.y - hop, stf.role === 'manager' ? '#4f46e5' : '#059669', 0.9, true);
+          drawSpriteOrFallback(ctx, spId, sp.x, sp.y - hop, stf.role === 'manager' ? '#4f46e5' : '#059669', 0.9, true, hop);
           drawRoundedTag(
             ctx,
             sp.x,
@@ -1412,7 +1864,7 @@ export function renderIsometricFarmFrame(params: IsoRenderParams): HitTargetBox[
       draw: () => {
         const wp = gridToIso(wgx, wgy);
         const hop = Math.abs(Math.sin(timeSec * 5.2)) * 4;
-        drawSpriteOrFallback(ctx, workerSprite, wp.x, wp.y - hop, '#16a34a', 0.94, true);
+        drawSpriteOrFallback(ctx, workerSprite, wp.x, wp.y - hop, '#16a34a', 0.94, true, hop);
         drawRoundedTag(
           ctx,
           wp.x,
@@ -1445,12 +1897,13 @@ export function renderIsometricFarmFrame(params: IsoRenderParams): HitTargetBox[
       draw: () => {
         const gp = gridToIso(groomPos.gx, groomPos.gy);
         const stepBob = phase === 'walking' ? Math.abs(Math.sin(timeSec * 8)) * 5 : Math.abs(Math.sin(timeSec * 3.5)) * 2.5;
-        drawSpriteOrFallback(ctx, 'chu_re', gp.x, gp.y - stepBob, '#0284c7', 1.06, true);
+        drawSpriteOrFallback(ctx, 'chu_re', gp.x, gp.y - stepBob, '#0284c7', 1.06, true, stepBob);
+        const boyVowMsg = (wedding?.boyVow || 'Nguyện bên em trọn đời!').slice(0, 28);
         const msg =
           phase === 'walking'
             ? `🤵 ${boyLabel}`
             : phase === 'vows'
-            ? '💍 Nguyện bên em trọn đời!'
+            ? `💍 "${boyVowMsg}"`
             : '🥂 Chúc mừng Thành Thân!';
         drawRoundedTag(ctx, gp.x - 8, gp.y - 74 - stepBob, msg, '#eff6ff', '#1d4ed8', '#1e3a8a');
       },
@@ -1461,12 +1914,13 @@ export function renderIsometricFarmFrame(params: IsoRenderParams): HitTargetBox[
       draw: () => {
         const bp = gridToIso(bridePos.gx, bridePos.gy);
         const stepBob = phase === 'walking' ? Math.abs(Math.sin(timeSec * 8 + 0.8)) * 5 : Math.abs(Math.sin(timeSec * 3.5 + 0.6)) * 2.5;
-        drawSpriteOrFallback(ctx, 'co_dau', bp.x, bp.y - stepBob, '#ec4899', 1.06, true);
+        drawSpriteOrFallback(ctx, 'co_dau', bp.x, bp.y - stepBob, '#ec4899', 1.06, true, stepBob);
+        const girlVowMsg = (wedding?.girlVow || 'Nguyện bên anh sớm hôm!').slice(0, 28);
         const msg =
           phase === 'walking'
             ? `👰 ${girlLabel}`
             : phase === 'vows'
-            ? '💖 Em đồng ý!'
+            ? `💖 "${girlVowMsg}"`
             : '💍 Mãi hạnh phúc!';
         drawRoundedTag(ctx, bp.x + 10, bp.y - 74 - stepBob, msg, '#fff1f2', '#be123c', '#881337');
 
@@ -1494,15 +1948,22 @@ export function renderIsometricFarmFrame(params: IsoRenderParams): HitTargetBox[
         ctx.save();
         if (isStealthActive) ctx.globalAlpha = 0.56;
         const charId: FarmSpriteId = farmerRole === 'boy' ? 'nam' : 'nu';
-        drawSpriteOrFallback(ctx, charId, fp.x, fp.y - bob, '#ec4899', 1, true);
+        drawSpriteOrFallback(ctx, charId, fp.x, fp.y - bob, '#ec4899', 1, true, bob);
         if (isStealthActive) {
           drawSpriteBottomCenter(ctx, 'ao_phu_thuy', fp.x, fp.y - 16 - bob, 0.72, false);
+        }
+        if (!isVisiting && toolMode.kind === 'plant') {
+          const heldSprite = getCropSpriteById(toolMode.cropId);
+          drawSpriteBottomCenter(ctx, heldSprite, fp.x + 22, fp.y - 18 - bob, 0.42, false);
+        } else if (!isVisiting && toolMode.kind === 'animal') {
+          const heldSprite = getAnimalSpriteById(toolMode.animalId);
+          drawSpriteBottomCenter(ctx, heldSprite, fp.x + 24, fp.y - 16 - bob, 0.48, false);
         }
 
         if (isMarried && !isVisiting) {
           const partnerId: FarmSpriteId = farmerRole === 'boy' ? 'nu' : 'nam';
           const pBob = Math.abs(Math.sin(timeSec * 3.8 + 0.9)) * 3;
-          drawSpriteOrFallback(ctx, partnerId, fp.x + 38, fp.y + 10 - pBob, '#f43f5e', 0.96, true);
+          drawSpriteOrFallback(ctx, partnerId, fp.x + 38, fp.y + 10 - pBob, '#f43f5e', 0.96, true, pBob);
           drawRoundedTag(
             ctx,
             fp.x + 19,
@@ -1546,19 +2007,30 @@ export function renderIsometricFarmFrame(params: IsoRenderParams): HitTargetBox[
 
   ctx.restore();
 
-  // 5. HIỆU ỨNG NGÀY TẾT (HOA ĐÀO RƠI + PHÁO HOA RỰC RỠ TRÊN MÀN HÌNH) & THỜI TIẾT MƯA
-  if (weather === 'rainy') {
+  // 5. HIỆU ỨNG NGÀY TẾT & THỜI TIẾT (MƯA XUÂN / BÃO GIÔNG / HẠN HÁN)
+  if (weather === 'rainy' || weather === 'storm') {
+    const isStorm = weather === 'storm';
     ctx.save();
-    ctx.strokeStyle = 'rgba(186, 230, 253, 0.45)';
-    ctx.lineWidth = 1.4;
+    if (isStorm) {
+      ctx.fillStyle = 'rgba(15, 23, 42, 0.22)';
+      ctx.fillRect(0, 0, width, height);
+    }
+    ctx.strokeStyle = isStorm ? 'rgba(224, 242, 254, 0.6)' : 'rgba(186, 230, 253, 0.45)';
+    ctx.lineWidth = isStorm ? 1.8 : 1.4;
     ctx.beginPath();
-    for (let i = 0; i < 42; i++) {
-      const rx = ((i * 97 + timeSec * 180) % (width + 80)) - 40;
-      const ry = ((i * 173 + timeSec * 520) % (height + 80)) - 40;
+    const drops = isStorm ? 72 : 42;
+    for (let i = 0; i < drops; i++) {
+      const rx = ((i * 97 + timeSec * (isStorm ? 260 : 180)) % (width + 80)) - 40;
+      const ry = ((i * 173 + timeSec * (isStorm ? 690 : 520)) % (height + 80)) - 40;
       ctx.moveTo(rx, ry);
-      ctx.lineTo(rx - 8, ry + 20);
+      ctx.lineTo(rx - (isStorm ? 13 : 8), ry + (isStorm ? 26 : 20));
     }
     ctx.stroke();
+    ctx.restore();
+  } else if (weather === 'drought') {
+    ctx.save();
+    ctx.fillStyle = 'rgba(249, 115, 22, 0.1)';
+    ctx.fillRect(0, 0, width, height);
     ctx.restore();
   }
 

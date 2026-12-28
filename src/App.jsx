@@ -49,6 +49,11 @@ function MainApp() {
     return localStorage.getItem('heily_authenticated') === 'true';
   });
 
+  useEffect(() => {
+    if (typeof document === 'undefined') return;
+    document.title = isAuthenticated ? 'Bí Mật Đôi Ta • Tết Sum Vầy 🌸🧧' : 'Đăng nhập';
+  }, [isAuthenticated]);
+
   const handleLockPage = () => {
     localStorage.removeItem('heily_authenticated');
     setIsAuthenticated(false);

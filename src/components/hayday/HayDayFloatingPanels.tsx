@@ -1,8 +1,8 @@
 import { useState } from 'react';
 import { createPortal } from 'react-dom';
-import { Award, Gem, Hammer, Heart, RefreshCw, RotateCcw, Store, Trash2, Utensils, X, Zap } from 'lucide-react';
+import { Award, Gem, Hammer, Heart, RefreshCw, RotateCcw, Store, Trash2, X, Zap } from 'lucide-react';
 import FarmSpriteIcon from '../../features/couple-farm/components/FarmSpriteIcon';
-import { FarmSpriteId } from '../../features/couple-farm/config/spriteConfig';
+import { FarmSpriteId, getAnimalSpriteById, getCropSpriteById } from '../../features/couple-farm/config/spriteConfig';
 import {
   ActiveToolMode,
   AuctionListing,
@@ -11,15 +11,18 @@ import {
   BusinessModelId,
   BusinessPlan,
   CoupleRole,
+  FarmMailItem,
   FarmState,
   FarmWorldState,
   FloatingPanelId,
   MarketListing,
   PlayerSpecialty,
   SceneInteractTarget,
+  SpecialOrder,
   StaffCandidate,
   SupplyContract,
   TradeContract,
+  WeddingThemeId,
 } from '../../types/game';
 import {
   AUTOMATION_MODES,
@@ -45,17 +48,24 @@ import {
   NPC_BUYERS,
   PLAYER_SPECIALTIES,
   WEDDING_GOAL_DIAMONDS,
+  WEDDING_RING_TIERS,
+  WEDDING_THEMES,
   calculateNpcBuyerPrice,
   formatDurationSec,
   getAnimalProgress,
   getEffectiveStructureLimit,
   getFarmGoodInfo,
+  getFarmUpkeepCost,
+  getHouseDefenseBonus,
+  getInflationMultiplier,
   getInventoryTotalUnits,
   getMapGridSize,
+  getMarketCondition,
   getMaxPlotsByLand,
   getMeatPriceBonusMultiplier,
   getNextPlotCost,
   getPlotProgress,
+  getScaledCost,
   getSlaughterSlotCount,
   getStaffCapacity,
   getUnlockedBarnCount,
@@ -65,6 +75,7 @@ import {
 
 interface HayDayFloatingPanelsProps {
   activePanel: FloatingPanelId;
+  warehouseTab?: 'inventory' | 'plots' | 'barn' | 'kitchen';
   contextTarget: SceneInteractTarget | null;
   world: FarmWorldState;
   myFarm: FarmState;
@@ -78,13 +89,17 @@ interface HayDayFloatingPanelsProps {
   stealthRemainSec: number;
   nowMs: number;
   onClosePanel: () => void;
+  onChangeWarehouseTab?: (tab: 'inventory' | 'plots' | 'barn' | 'kitchen') => void;
   onCloseContext: () => void;
   onOpenPanel: (panel: FloatingPanelId) => void;
   onSetTool: (mode: ActiveToolMode) => void;
   onPlantCrop: (plotIdx: number, cropId: string) => void;
+  onPlantAllEmpty?: (cropId: string) => void;
+  onWaterAllGrowing?: () => void;
   onHarvestPlot: (plotIdx: number) => void;
   onRaiseAnimal: (barnIdx: number, animalId: string) => void;
   onFeedAnimal?: (barnIdx: number, mode?: boolean | 'corn' | 'pack' | 'gold') => void;
+  onFeedAllAnimals?: () => void;
   onWaterPlot?: (plotIdx: number) => void;
   onUpgradePlotSoil?: (plotIdx: number) => void;
   onCraftAnimalFeed?: () => void;
@@ -100,6 +115,8 @@ interface HayDayFloatingPanelsProps {
   onInstantDiamondFinish: (kind: 'plot' | 'animal' | 'slaughter', idxOrUid: number | string) => void;
   onUpgradeBuilding: (bKey: BuildingKey) => void;
   onBuyItem: (itemId: string) => void;
+  onBuySeed?: (cropId: string, qty?: number) => void;
+  onBuyBabyAnimal?: (animalId: string, qty?: number) => void;
   onSellToNpc: (goodId: string, qty: number) => void;
   onListCoupleMarket: (goodId: string, qty: number, priceEach: number) => void;
   onBuyCoupleMarket: (listing: MarketListing) => void;
@@ -113,6 +130,9 @@ interface HayDayFloatingPanelsProps {
   onContributeWedding?: (gems: number) => void;
   onHoldWedding?: () => void;
   onReplayWedding?: () => void;
+  onSaveWeddingSettings?: (theme: WeddingThemeId, vowText: string) => void;
+  onUpgradeWeddingRing?: () => void;
+  onHostWeddingParty?: () => void;
   onHelpPartnerPlot?: (idx: number) => void;
   onHelpPartnerAnimal?: (idx: number) => void;
   onContributeBanhChung?: (slot: 'rice' | 'bean' | 'scallion' | 'meat' | 'meat_gold') => void;
@@ -135,12 +155,18 @@ interface HayDayFloatingPanelsProps {
   onAcceptSupplyContract?: (uid: string) => void;
   onDeliverSupplyContract?: (uid: string) => void;
   onCancelSupplyContract?: (uid: string) => void;
+  onAcceptSpecialOrder?: (uid: string) => void;
+  onDeclineSpecialOrder?: (uid: string) => void;
+  onCompleteSpecialOrder?: (uid: string) => void;
+  onRefreshDailyOrders?: () => void;
+  onMarkMailsRead?: () => void;
   onResetToLevel0?: () => void;
   onRefreshCloud: () => void;
 }
 
 export default function HayDayFloatingPanels({
   activePanel,
+  warehouseTab = 'inventory',
   contextTarget,
   world,
   myFarm,
@@ -154,13 +180,17 @@ export default function HayDayFloatingPanels({
   stealthRemainSec,
   nowMs,
   onClosePanel,
+  onChangeWarehouseTab,
   onCloseContext,
   onOpenPanel,
   onSetTool,
   onPlantCrop,
+  onPlantAllEmpty,
+  onWaterAllGrowing,
   onHarvestPlot,
   onRaiseAnimal,
   onFeedAnimal,
+  onFeedAllAnimals,
   onWaterPlot,
   onUpgradePlotSoil,
   onCraftAnimalFeed,
@@ -176,6 +206,8 @@ export default function HayDayFloatingPanels({
   onInstantDiamondFinish,
   onUpgradeBuilding,
   onBuyItem,
+  onBuySeed,
+  onBuyBabyAnimal,
   onSellToNpc,
   onListCoupleMarket,
   onBuyCoupleMarket,
@@ -189,6 +221,9 @@ export default function HayDayFloatingPanels({
   onContributeWedding,
   onHoldWedding,
   onReplayWedding,
+  onSaveWeddingSettings,
+  onUpgradeWeddingRing,
+  onHostWeddingParty,
   onHelpPartnerPlot,
   onHelpPartnerAnimal,
   onContributeBanhChung,
@@ -211,14 +246,21 @@ export default function HayDayFloatingPanels({
   onAcceptSupplyContract,
   onDeliverSupplyContract,
   onCancelSupplyContract,
+  onAcceptSpecialOrder,
+  onDeclineSpecialOrder,
+  onCompleteSpecialOrder,
+  onRefreshDailyOrders,
+  onMarkMailsRead,
   onResetToLevel0,
   onRefreshCloud,
 }: HayDayFloatingPanelsProps) {
   const [shopTab, setShopTab] = useState<'buy' | 'npc' | 'couple' | 'contracts' | 'auctions'>('buy');
+  const [buyFilter, setBuyFilter] = useState<'all' | 'seeds' | 'animals' | 'supplies'>('all');
   const [questTab, setQuestTab] = useState<'main' | 'daily'>('main');
   const [buildTab, setBuildTab] = useState<'place' | 'upgrade'>('place');
   const [coopTab, setCoopTab] = useState<'banh_chung' | 'firework'>('banh_chung');
   const [mgrTab, setMgrTab] = useState<'staff' | 'strategy' | 'buyers'>('staff');
+  const [mailTab, setMailTab] = useState<'orders' | 'inbox'>('orders');
   const [selectedBuyerId, setSelectedBuyerId] = useState<string>('mai');
   const [planDraft, setPlanDraft] = useState<BusinessPlan>(() => ({
     primaryCropId: myFarm.businessPlan?.primaryCropId || 'sticky_rice',
@@ -235,10 +277,22 @@ export default function HayDayFloatingPanels({
   const [draft, setDraft] = useState({ goodId: '', qty: 1, priceEach: 50 });
   const [auctionDraft, setAuctionDraft] = useState({ goodId: '', qty: 1, startPrice: 80 });
   const [selectedWorkerCrop, setSelectedWorkerCrop] = useState(() => myFarm.worker?.autoCropId || 'sticky_rice');
+  const [invCategory, setInvCategory] = useState<'all' | 'seeds' | 'produce' | 'crafted'>('all');
+  const [selectedSlotKey, setSelectedSlotKey] = useState<string>('');
+  const [selectedRecipeId, setSelectedRecipeId] = useState<string>('sticky_rice_corn');
+  const [showWhHelp, setShowWhHelp] = useState(false);
+  const [showTxLog, setShowTxLog] = useState(false);
+  const [weddingThemeDraft, setWeddingThemeDraft] = useState<WeddingThemeId>(() => world.wedding?.theme || 'royal_red');
+  const [vowDraft, setVowDraft] = useState(() =>
+    myRole === 'boy' ? world.wedding?.boyVow || '' : world.wedding?.girlVow || ''
+  );
 
   const inventoryEntries = Object.entries(myFarm.inventory || {}).filter(([, q]) => Number(q) > 0);
   const maxStorage = getWarehouseCapacity(myFarm.level, myFarm.buildings?.house, myFarm.placedStructures, nowMs, myFarm.landTier || 0);
   const usedStorage = getInventoryTotalUnits(myFarm.inventory);
+  const inflationMult = getInflationMultiplier(myFarm, nowMs);
+  const marketCond = getMarketCondition(nowMs);
+  const upkeepCost = getFarmUpkeepCost(myFarm);
 
   const getNpcPrice = (goodId: string) => {
     const info = getFarmGoodInfo(goodId);
@@ -247,7 +301,7 @@ export default function HayDayFloatingPanels({
       info.kind === 'meat' || info.kind === 'combo'
         ? getMeatPriceBonusMultiplier(myFarm.buildings?.slaughterhouse)
         : 1;
-    return Math.round(info.sellPrice * (isHot ? 1.4 : 1) * meatBonus);
+    return Math.max(1, Math.round(info.sellPrice * (isHot ? 1.4 : 1) * meatBonus * marketCond.sellMult));
   };
 
   const renderContextBody = () => {
@@ -284,6 +338,18 @@ export default function HayDayFloatingPanels({
               className="w-full py-2 rounded-xl bg-rose-500 text-white text-xs font-black cursor-pointer"
             >
               {contextTarget.structureId === 'bakery' ? '🥐 Mở Bếp & Làm Bánh' : '📦 Mở Kho Đồ'}
+            </button>
+          )}
+          {contextTarget.structureId === 'mailbox' && (
+            <button
+              type="button"
+              onClick={() => {
+                onCloseContext();
+                onOpenPanel('mailbox');
+              }}
+              className="w-full py-2 rounded-xl bg-blue-600 text-white text-xs font-black cursor-pointer"
+            >
+              💌 Mở Hòm Thư &amp; Đơn Đặt Hàng
             </button>
           )}
           {(contextTarget.structureId === 'banh_chung_pot' || contextTarget.structureId === 'firework_workshop') && (
@@ -492,9 +558,9 @@ export default function HayDayFloatingPanels({
         return (
           <div className="space-y-3 text-center">
             <div className="text-3xl">🟫</div>
-            <h4 className="font-serif font-bold text-amber-950">Ô Đất #{idx + 1} Chưa Sở Hữu</h4>
+            <h4 className="font-serif font-bold text-amber-950">Ô Đất {idx + 1} Chưa Sở Hữu</h4>
             <p className="text-xs text-slate-600">
-              Mua thêm ô đất mới và đặt ở bất kỳ đâu trên bản đồ nông trại!
+              Mua thêm ô đất mới để đặt lên bản đồ.
             </p>
             <button
               type="button"
@@ -508,46 +574,106 @@ export default function HayDayFloatingPanels({
       }
       const plot = myFarm.plots?.[idx];
       if (!plot?.cropId) {
+        const ownedSeedsList = Object.values(FARM_CROPS).filter(
+          (c) => (myFarm.items?.[`seed_${c.id}`] || 0) > 0
+        );
         return (
-          <div className="space-y-2">
-            <h4 className="font-serif font-bold text-amber-950 text-sm text-center">🌱 Gieo Hạt Ô #{idx + 1}</h4>
-            <div className="space-y-1.5 max-h-[45vh] overflow-y-auto">
-              {Object.values(FARM_CROPS).map((c) => {
-                const lockedLv = (myFarm.level || 0) < (c.minLevel || 0);
-                const lockedGarden = (myFarm.buildings?.garden || 1) < c.minGardenLv;
-                const locked = lockedLv || lockedGarden;
-                return (
+          <div className="space-y-2.5">
+            <h4 className="font-serif font-bold text-amber-950 text-sm text-center">🌱 Ô Đất Trống {idx + 1}</h4>
+            {ownedSeedsList.length === 0 ? (
+              <div className="p-3 rounded-2xl bg-amber-50 border border-amber-200 text-center space-y-2">
+                <p className="text-xs font-bold text-amber-900">Kho hết Hạt Giống.</p>
+                <div className="grid grid-cols-2 gap-1.5">
                   <button
-                    key={c.id}
                     type="button"
-                    disabled={locked}
-                    onClick={() => onPlantCrop(idx, c.id)}
-                    className={`w-full flex items-center justify-between p-2 rounded-xl border-2 text-left cursor-pointer ${
-                      locked
-                        ? 'bg-slate-100 border-slate-200 opacity-55 cursor-not-allowed'
-                        : 'bg-emerald-50 hover:bg-emerald-100 border-emerald-200'
-                    }`}
+                    onClick={() => {
+                      onCloseContext();
+                      setShopTab('buy');
+                      setBuyFilter('seeds');
+                      onOpenPanel('shop');
+                    }}
+                    className="py-2 rounded-xl bg-amber-500 hover:bg-amber-600 text-white text-xs font-black cursor-pointer"
                   >
-                    <div className="flex items-center gap-2">
-                      <span className="text-xl">{c.icon}</span>
-                      <div>
-                        <div className="text-xs font-extrabold text-slate-800">{c.name}</div>
-                        <div className="text-[10px] text-slate-500">
-                          {lockedLv
-                            ? `Mở ở Level ${c.minLevel}`
-                            : lockedGarden
-                            ? `Cần Vườn Lv.${c.minGardenLv}`
-                            : `${formatDurationSec(c.growSeconds)} • Thu x${c.harvestQty || 1} • +${c.exp}XP`}
+                    🛒 Mua Hạt Giống
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onCloseContext();
+                      onOpenPanel('warehouse');
+                    }}
+                    className="py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-black cursor-pointer"
+                  >
+                    📦 Mở Kho
+                  </button>
+                </div>
+              </div>
+            ) : (
+              <>
+                <p className="text-[11px] font-bold text-emerald-800 text-center">Hạt trong Kho:</p>
+                <div className="space-y-1.5 max-h-[42vh] overflow-y-auto">
+                  {ownedSeedsList.map((c) => {
+                    const count = myFarm.items?.[`seed_${c.id}`] || 0;
+                    const lockedLv = (myFarm.level || 0) < (c.minLevel || 0);
+                    const lockedGarden = (myFarm.buildings?.garden || 1) < c.minGardenLv;
+                    const locked = lockedLv || lockedGarden;
+                    return (
+                      <div
+                        key={c.id}
+                        className={`p-2 rounded-xl border-2 flex items-center justify-between gap-2 ${
+                          locked ? 'bg-slate-100 border-slate-200 opacity-60' : 'bg-emerald-50 border-emerald-200'
+                        }`}
+                      >
+                        <div className="flex items-center gap-2 min-w-0">
+                          <span className="text-xl">{c.icon}</span>
+                          <div className="min-w-0">
+                            <div className="text-xs font-extrabold text-slate-800 truncate">
+                              {c.name} <span className="text-emerald-700">(x{count})</span>
+                            </div>
+                            <div className="text-[10px] text-slate-500">
+                              {lockedLv ? `Mở Lv.${c.minLevel}` : `${formatDurationSec(c.growSeconds)} • +${c.exp}XP`}
+                            </div>
+                          </div>
+                        </div>
+                        <div className="flex items-center gap-1 shrink-0">
+                          <button
+                            type="button"
+                            disabled={locked}
+                            onClick={() => onPlantCrop(idx, c.id)}
+                            className="px-2 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-[10.5px] font-black cursor-pointer"
+                          >
+                            Gieo 1
+                          </button>
+                          <button
+                            type="button"
+                            disabled={locked}
+                            onClick={() => {
+                              onCloseContext();
+                              onSetTool({ kind: 'plant', cropId: c.id });
+                            }}
+                            className="px-2 py-1 rounded-lg bg-amber-500 hover:bg-amber-600 text-white text-[10.5px] font-black cursor-pointer"
+                          >
+                            ✋ Cầm
+                          </button>
                         </div>
                       </div>
-                    </div>
-                    <span className="px-2 py-1 rounded-lg bg-amber-100 text-amber-900 text-[11px] font-black">
-                      {c.seedCost}💰
-                    </span>
-                  </button>
-                );
-              })}
-            </div>
+                    );
+                  })}
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    onCloseContext();
+                    setShopTab('buy');
+                    setBuyFilter('seeds');
+                    onOpenPanel('shop');
+                  }}
+                  className="w-full py-1.5 rounded-xl bg-amber-50 hover:bg-amber-100 border border-amber-300 text-amber-900 text-[11px] font-extrabold cursor-pointer"
+                >
+                  🛒 Mua Thêm Hạt Ở Cửa Hàng
+                </button>
+              </>
+            )}
             <button
               type="button"
               onClick={() => {
@@ -556,7 +682,7 @@ export default function HayDayFloatingPanels({
               }}
               className="w-full py-2 rounded-xl bg-amber-100 hover:bg-amber-200 text-amber-900 border border-amber-300 text-xs font-extrabold cursor-pointer"
             >
-              🔄 Dời Ô Đất #{idx + 1} Sang Chỗ Khác
+              🔄 Dời Ô Đất {idx + 1}
             </button>
           </div>
         );
@@ -640,8 +766,8 @@ export default function HayDayFloatingPanels({
         return (
           <div className="space-y-3 text-center">
             <div className="text-3xl">🔒</div>
-            <h4 className="font-serif font-bold text-amber-950">Chuồng #{idx + 1} Đang Khóa</h4>
-            <p className="text-xs text-slate-600">Lên Level hoặc nâng cấp Chuồng để mở thêm ô!</p>
+            <h4 className="font-serif font-bold text-amber-950">Chuồng {idx + 1} Đang Khóa</h4>
+            <p className="text-xs text-slate-600">Nâng cấp để mở thêm chuồng.</p>
             <button
               type="button"
               onClick={() => {
@@ -657,46 +783,107 @@ export default function HayDayFloatingPanels({
       }
       const slot = myFarm.animals?.[idx];
       if (!slot?.animalId) {
+        const ownedBabiesList = Object.values(FARM_ANIMALS).filter(
+          (a) => (myFarm.items?.[`baby_${a.id}`] || 0) > 0
+        );
         return (
-          <div className="space-y-2">
-            <h4 className="font-serif font-bold text-amber-950 text-sm text-center">🐄 Thả Con Giống #{idx + 1}</h4>
-            <div className="space-y-1.5 max-h-[45vh] overflow-y-auto">
-              {Object.values(FARM_ANIMALS).map((a) => {
-                const lockedLv = (myFarm.level || 0) < (a.minLevel || 1);
-                const lockedBarn = (myFarm.buildings?.barn || 1) < a.minBarnLv;
-                const locked = lockedLv || lockedBarn;
-                return (
+          <div className="space-y-2.5">
+            <h4 className="font-serif font-bold text-amber-950 text-sm text-center">🛖 Chuồng Trống {idx + 1}</h4>
+            {ownedBabiesList.length === 0 ? (
+              <div className="p-3 rounded-2xl bg-amber-50 border border-amber-200 text-center space-y-2">
+                <p className="text-xs font-bold text-amber-900">Kho hết Con Giống.</p>
+                <div className="grid grid-cols-2 gap-1.5">
                   <button
-                    key={a.id}
                     type="button"
-                    disabled={locked}
-                    onClick={() => onRaiseAnimal(idx, a.id)}
-                    className={`w-full flex items-center justify-between p-2 rounded-xl border-2 text-left cursor-pointer ${
-                      locked
-                        ? 'bg-slate-100 border-slate-200 opacity-55 cursor-not-allowed'
-                        : 'bg-amber-50 hover:bg-amber-100 border-amber-200'
-                    }`}
+                    onClick={() => {
+                      onCloseContext();
+                      setShopTab('buy');
+                      setBuyFilter('animals');
+                      onOpenPanel('shop');
+                    }}
+                    className="py-2 rounded-xl bg-amber-500 hover:bg-amber-600 text-white text-xs font-black cursor-pointer"
                   >
-                    <div className="flex items-center gap-2">
-                      <span className="text-xl">{a.icon}</span>
-                      <div>
-                        <div className="text-xs font-extrabold text-slate-800">{a.name}</div>
-                        <div className="text-[10px] text-slate-500">
-                          {lockedLv
-                            ? `Mở ở Level ${a.minLevel}`
-                            : lockedBarn
-                            ? `Cần Chuồng Lv.${a.minBarnLv}`
-                            : `${a.byproductIcon} ${a.byproductName} + Lò Mổ`}
+                    🛒 Mua Con Giống
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onCloseContext();
+                      onChangeWarehouseTab?.('barn');
+                      onOpenPanel('warehouse');
+                    }}
+                    className="py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-black cursor-pointer"
+                  >
+                    📦 Mở Kho Chuồng
+                  </button>
+                </div>
+              </div>
+            ) : (
+              <>
+                <p className="text-[11px] font-bold text-amber-800 text-center">Thú giống trong Kho:</p>
+                <div className="space-y-1.5 max-h-[42vh] overflow-y-auto">
+                  {ownedBabiesList.map((a) => {
+                    const count = myFarm.items?.[`baby_${a.id}`] || 0;
+                    const lockedLv = (myFarm.level || 0) < (a.minLevel || 1);
+                    const lockedBarn = (myFarm.buildings?.barn || 1) < a.minBarnLv;
+                    const locked = lockedLv || lockedBarn;
+                    return (
+                      <div
+                        key={a.id}
+                        className={`p-2 rounded-xl border-2 flex items-center justify-between gap-2 ${
+                          locked ? 'bg-slate-100 border-slate-200 opacity-60' : 'bg-amber-50 border-amber-200'
+                        }`}
+                      >
+                        <div className="flex items-center gap-2 min-w-0">
+                          <span className="text-xl">{a.icon}</span>
+                          <div className="min-w-0">
+                            <div className="text-xs font-extrabold text-slate-800 truncate">
+                              {a.name} <span className="text-amber-700">(x{count})</span>
+                            </div>
+                            <div className="text-[10px] text-slate-500">
+                              {lockedLv ? `Mở Lv.${a.minLevel}` : `${a.byproductIcon} ${a.byproductName}`}
+                            </div>
+                          </div>
+                        </div>
+                        <div className="flex items-center gap-1 shrink-0">
+                          <button
+                            type="button"
+                            disabled={locked}
+                            onClick={() => onRaiseAnimal(idx, a.id)}
+                            className="px-2 py-1 rounded-lg bg-amber-600 hover:bg-amber-700 text-white text-[10.5px] font-black cursor-pointer"
+                          >
+                            Thả 1
+                          </button>
+                          <button
+                            type="button"
+                            disabled={locked}
+                            onClick={() => {
+                              onCloseContext();
+                              onSetTool({ kind: 'animal', animalId: a.id });
+                            }}
+                            className="px-2 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-[10.5px] font-black cursor-pointer"
+                          >
+                            ✋ Cầm
+                          </button>
                         </div>
                       </div>
-                    </div>
-                    <span className="px-2 py-1 rounded-lg bg-amber-100 text-amber-900 text-[11px] font-black">
-                      {a.buyCost}💰
-                    </span>
-                  </button>
-                );
-              })}
-            </div>
+                    );
+                  })}
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    onCloseContext();
+                    setShopTab('buy');
+                    setBuyFilter('animals');
+                    onOpenPanel('shop');
+                  }}
+                  className="w-full py-1.5 rounded-xl bg-amber-50 hover:bg-amber-100 border border-amber-300 text-amber-900 text-[11px] font-extrabold cursor-pointer"
+                >
+                  🛒 Mua Thêm Con Giống Ở Cửa Hàng
+                </button>
+              </>
+            )}
           </div>
         );
       }
@@ -735,6 +922,15 @@ export default function HayDayFloatingPanels({
                   💰 {cfg.feedCostGold || 12}g
                 </button>
               </div>
+              {onFeedAllAnimals && (
+                <button
+                  type="button"
+                  onClick={onFeedAllAnimals}
+                  className="w-full py-2 rounded-xl bg-lime-700 hover:bg-lime-800 text-white text-xs font-black cursor-pointer"
+                >
+                  🌽 Cho Ăn Tất Cả Thú Đói Trong Chuồng
+                </button>
+              )}
               <button
                 type="button"
                 onClick={() => onSendToSlaughterhouse(idx)}
@@ -941,75 +1137,336 @@ export default function HayDayFloatingPanels({
                 {activePanel === 'wedding' && <><Heart className="w-5 h-5 text-rose-500 fill-rose-500" /><span>Lễ Thành Thân Đôi Ta</span></>}
                 {activePanel === 'coop_tet' && <><FarmSpriteIcon id="mam_co_tet" className="w-5 h-5" /><span>Hội Xuân Co-op Đôi Ta</span></>}
                 {activePanel === 'workers' && <><FarmSpriteIcon id="nam" className="w-5 h-5" /><span>Thuê Nông Dân &amp; Kinh Doanh</span></>}
+                {activePanel === 'mailbox' && <><FarmSpriteIcon id="hom_thu" className="w-5 h-5" /><span>Hòm Thư &amp; Đơn Đặt Hàng VIP</span></>}
                 {activePanel === 'raids' && <><FarmSpriteIcon id="ao_phu_thuy" className="w-5 h-5" /><span>Đột Nhập &amp; Phòng Thủ</span></>}
               </div>
-              <button
-                type="button"
-                onClick={onClosePanel}
-                className="w-8 h-8 rounded-full bg-white hover:bg-rose-100 text-amber-950 border-2 border-amber-400 flex items-center justify-center cursor-pointer"
-              >
-                <X className="w-4 h-4" />
-              </button>
+              <div className="flex items-center gap-1.5">
+                {activePanel === 'warehouse' && (
+                  <button
+                    type="button"
+                    title="Hướng dẫn nhanh"
+                    onClick={() => setShowWhHelp((v) => !v)}
+                    className={`w-8 h-8 rounded-full border-2 font-black text-xs flex items-center justify-center cursor-pointer ${
+                      showWhHelp
+                        ? 'bg-amber-500 border-amber-700 text-white'
+                        : 'bg-amber-100 hover:bg-amber-200 border-amber-400 text-amber-900'
+                    }`}
+                  >
+                    ?
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={onClosePanel}
+                  className="w-8 h-8 rounded-full bg-white hover:bg-rose-100 text-amber-950 border-2 border-amber-400 flex items-center justify-center cursor-pointer"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
             </div>
+            {activePanel === 'warehouse' && showWhHelp && (
+              <div className="shrink-0 px-3 py-2 bg-slate-900 text-amber-100 text-[11px] font-semibold flex items-center justify-between gap-2 border-b border-amber-700">
+                <span>Chạm ô xem chi tiết • Chọn công thức để chế • Giống bấm Cầm rồi chạm sân.</span>
+                <button type="button" onClick={() => setShowWhHelp(false)} className="text-amber-300 font-black cursor-pointer shrink-0">✕</button>
+              </div>
+            )}
 
             <div className="flex-1 min-h-0 overflow-y-auto p-4 space-y-4">
-              {activePanel === 'warehouse' && (
-                <>
-                  {/* Thanh dung lượng kho theo GDD Phần VIII.2 */}
-                  <div className="p-2.5 rounded-2xl bg-amber-50 border border-amber-300 space-y-1">
-                    <div className="flex justify-between text-xs font-extrabold text-amber-950">
-                      <span>📦 Sức chứa kho tổng</span>
-                      <span className={usedStorage >= maxStorage ? 'text-red-600' : 'text-emerald-700'}>
-                        {usedStorage} / {maxStorage} đơn vị
-                      </span>
+              {activePanel === 'warehouse' && (() => {
+                const unlockedP = getUnlockedPlotCount(myFarm.buildings?.house, myFarm.level, myFarm.landTier || 0, myFarm.extraPlotsBought || 0);
+                const unlockedB = getUnlockedBarnCount(myFarm.buildings?.barn, myFarm.level, myFarm.landTier || 0);
+                const hasBarnBuilt = (myFarm.placedStructures || []).some(
+                  (s) => s.structureId === 'barn' && (!s.buildReadyAt || s.buildReadyAt <= nowMs)
+                );
+                const activePlots = (myFarm.plots || []).slice(0, unlockedP);
+                const activeAnimals = hasBarnBuilt ? (myFarm.animals || []).slice(0, unlockedB) : [];
+                const hungryInBarn = activeAnimals.filter((a) => a.animalId && getAnimalProgress(a, nowMs).hungry).length;
+                const houseCfg = BUILDING_CONFIGS.house;
+                const barnCfg = BUILDING_CONFIGS.barn;
+                const slgCfg = BUILDING_CONFIGS.slaughterhouse;
+                const houseLv = myFarm.buildings?.house || 1;
+                const barnLv = myFarm.buildings?.barn || 1;
+                const slgLv = myFarm.buildings?.slaughterhouse || 1;
+
+                const renderBuildingMgmtBar = (bKey: BuildingKey, cfg: typeof houseCfg, curLv: number) => (
+                  <div className="px-2.5 py-2 rounded-2xl bg-amber-50 border border-amber-300 flex items-center justify-between gap-2">
+                    <div className="min-w-0 flex items-center gap-1.5">
+                      <span className="text-base">{cfg.icon}</span>
+                      <span className="text-xs font-extrabold text-amber-950 truncate">{cfg.name} Lv.{curLv}/{cfg.maxLevel}</span>
                     </div>
-                    <div className="w-full h-2.5 rounded-full bg-amber-200 overflow-hidden">
-                      <div
-                        className={`h-full ${usedStorage >= maxStorage ? 'bg-red-500' : 'bg-emerald-500'}`}
-                        style={{ width: `${Math.min(100, Math.round((usedStorage / Math.max(1, maxStorage)) * 100))}%` }}
-                      />
+                    <div className="flex items-center gap-1 shrink-0">
+                      {curLv < cfg.maxLevel && (
+                        <button
+                          type="button"
+                          onClick={() => onUpgradeBuilding(bKey)}
+                          className="px-2 py-1 rounded-xl bg-amber-500 hover:bg-amber-600 text-white text-[10.5px] font-black cursor-pointer"
+                        >
+                          ⬆️ {cfg.upgradeCosts[curLv]}💰
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => {
+                          onClosePanel();
+                          onSetTool({ kind: 'move_building', buildingId: bKey });
+                        }}
+                        className="px-2 py-1 rounded-xl bg-white hover:bg-amber-100 border border-amber-300 text-amber-900 text-[10.5px] font-extrabold cursor-pointer"
+                      >
+                        🔄 Dời
+                      </button>
                     </div>
                   </div>
+                );
 
-                  <div className="p-3 rounded-2xl bg-red-50 border-2 border-red-200 space-y-2">
-                    <div className="flex items-center justify-between text-xs font-extrabold text-red-900">
-                      <span>
-                        🔪 Lò Mổ &amp; Bếp ({(myFarm.slaughterQueue || []).length}/
-                        {getSlaughterSlotCount(myFarm.buildings?.slaughterhouse)})
-                      </span>
-                      <span className="text-amber-800">
-                        Giá +{Math.round((getMeatPriceBonusMultiplier(myFarm.buildings?.slaughterhouse) - 1) * 100)}%
+                type CompactSlotItem = {
+                  slotKey: string;
+                  category: 'seeds' | 'produce' | 'crafted';
+                  kind: 'seed' | 'baby' | 'good' | 'supply';
+                  id: string;
+                  name: string;
+                  count: number;
+                  icon: string;
+                  spriteId?: FarmSpriteId;
+                  sellPrice?: number;
+                  fine?: number;
+                  premium?: number;
+                };
+
+                const allSlots: CompactSlotItem[] = [];
+                Object.values(FARM_CROPS).forEach((c) => {
+                  const qty = myFarm.items?.[`seed_${c.id}`] || 0;
+                  if (qty > 0) {
+                    allSlots.push({
+                      slotKey: `seed_${c.id}`,
+                      category: 'seeds',
+                      kind: 'seed',
+                      id: c.id,
+                      name: `Hạt ${c.name}`,
+                      count: qty,
+                      icon: c.icon,
+                      spriteId: getCropSpriteById(c.id),
+                    });
+                  }
+                });
+                Object.values(FARM_ANIMALS).forEach((a) => {
+                  const qty = myFarm.items?.[`baby_${a.id}`] || 0;
+                  if (qty > 0) {
+                    allSlots.push({
+                      slotKey: `baby_${a.id}`,
+                      category: 'seeds',
+                      kind: 'baby',
+                      id: a.id,
+                      name: `${a.name} giống`,
+                      count: qty,
+                      icon: a.icon,
+                      spriteId: getAnimalSpriteById(a.id),
+                    });
+                  }
+                });
+                inventoryEntries.forEach(([gid, rawQty]) => {
+                  const qty = Number(rawQty);
+                  const info = getFarmGoodInfo(gid);
+                  const qs = myFarm.qualityStock?.[gid];
+                  const isCrafted = info.kind === 'combo';
+                  const cropSp = FARM_CROPS[gid as keyof typeof FARM_CROPS] ? getCropSpriteById(gid) : undefined;
+                  allSlots.push({
+                    slotKey: `good_${gid}`,
+                    category: isCrafted ? 'crafted' : 'produce',
+                    kind: 'good',
+                    id: gid,
+                    name: info.name,
+                    count: qty,
+                    icon: info.icon,
+                    spriteId: cropSp,
+                    sellPrice: info.sellPrice,
+                    fine: qs?.fine || 0,
+                    premium: qs?.premium || 0,
+                  });
+                });
+                Object.entries(myFarm.items || {}).forEach(([iid, rawQty]) => {
+                  const qty = Number(rawQty);
+                  if (qty <= 0 || iid.startsWith('seed_') || iid.startsWith('baby_')) return;
+                  const fItem = FARM_ITEMS[iid as keyof typeof FARM_ITEMS];
+                  const fwRec = FIREWORK_RECIPES[iid as keyof typeof FIREWORK_RECIPES];
+                  const supplySp: Record<string, FarmSpriteId> = {
+                    fertilizer: 'nong_cu',
+                    invis_cloak: 'ao_phu_thuy',
+                    meat_decoy: 'thit',
+                  };
+                  const label =
+                    fItem?.name ||
+                    fwRec?.name ||
+                    (iid === 'animal_feed_pack'
+                      ? 'Túi Cám'
+                      : iid === 'firework_paper'
+                      ? 'Giấy Pháo'
+                      : iid === 'firework_powder'
+                      ? 'Thuốc Pháo'
+                      : iid);
+                  const ico =
+                    fItem?.icon ||
+                    fwRec?.icon ||
+                    (iid === 'animal_feed_pack' ? '🥣' : iid === 'firework_paper' ? '🧧' : iid === 'firework_powder' ? '✨' : '🧰');
+                  allSlots.push({
+                    slotKey: `sup_${iid}`,
+                    category: 'seeds',
+                    kind: 'supply',
+                    id: iid,
+                    name: label,
+                    count: qty,
+                    icon: ico,
+                    spriteId: supplySp[iid],
+                  });
+                });
+
+                const filteredSlots = allSlots.filter((s) => invCategory === 'all' || s.category === invCategory);
+                const selectedSlot = filteredSlots.find((s) => s.slotKey === selectedSlotKey) || filteredSlots[0] || null;
+                const gridSizeMin = 15;
+                const paddedSlots: Array<CompactSlotItem | null> = [
+                  ...filteredSlots,
+                  ...Array.from({ length: Math.max(0, gridSizeMin - filteredSlots.length) }, () => null),
+                ];
+
+                const recipeIds = ['sticky_rice_corn', 'corn_bread', 'banh_chung', 'butter', 'fabric', 'bottled_honey', 'cheese', 'strawberry_juice', 'tet_feast', 'luxury_steak_set'];
+                const activeRecipeId = recipeIds.includes(selectedRecipeId) ? selectedRecipeId : 'sticky_rice_corn';
+                const activeRecipe = FARM_PRODUCTS[activeRecipeId as keyof typeof FARM_PRODUCTS];
+                const activeIngs = 'ingredients' in activeRecipe && activeRecipe.ingredients ? activeRecipe.ingredients : {};
+                const activeMinLv = 'minLevel' in activeRecipe ? Number(activeRecipe.minLevel || 0) : 0;
+                const activeLocked = (myFarm.level || 0) < activeMinLv;
+                const activeIngList = Object.entries(activeIngs);
+                const activeHasAll = activeIngList.every(([iid, q]) => (myFarm.inventory?.[iid] || 0) >= Number(q));
+
+                const renderCompactCraftingBench = () => (
+                  <div className="p-2.5 rounded-2xl bg-[#efe7d6] border-2 border-[#b45309]/50 space-y-2">
+                    <div className="flex items-center justify-between text-[11px] font-black text-amber-950">
+                      <span>🔪 Lò Mổ &amp; Bếp ({(myFarm.slaughterQueue || []).length}/{getSlaughterSlotCount(myFarm.buildings?.slaughterhouse)})</span>
+                      <span className="px-1.5 py-0.5 rounded-md bg-amber-200/80 text-amber-900">
+                        +{Math.round((getMeatPriceBonusMultiplier(myFarm.buildings?.slaughterhouse) - 1) * 100)}%💰
                       </span>
                     </div>
-                    {(myFarm.slaughterQueue || []).length === 0 ? (
-                      <p className="text-xs text-slate-500">Chọn thú trưởng thành hoặc nấu các món bên dưới!</p>
-                    ) : (
-                      <div className="space-y-1.5">
+
+                    {/* Bảng công thức ô vuông kiểu Recipe Book */}
+                    <div className="grid grid-cols-5 gap-1">
+                      {recipeIds.map((cid) => {
+                        const c = FARM_PRODUCTS[cid as keyof typeof FARM_PRODUCTS];
+                        const ings = 'ingredients' in c && c.ingredients ? c.ingredients : {};
+                        const minLv = 'minLevel' in c ? Number(c.minLevel || 0) : 0;
+                        const locked = (myFarm.level || 0) < minLv;
+                        const ready = !locked && Object.entries(ings).every(([iid, q]) => (myFarm.inventory?.[iid] || 0) >= Number(q));
+                        const isSel = activeRecipeId === cid;
+                        return (
+                          <button
+                            key={cid}
+                            type="button"
+                            title={c.name}
+                            aria-label={c.name}
+                            data-recipe={cid}
+                            onClick={() => setSelectedRecipeId(cid)}
+                            className={`relative aspect-square rounded-lg border-2 flex items-center justify-center cursor-pointer transition ${
+                              isSel
+                                ? 'bg-amber-100 border-amber-700 ring-2 ring-amber-500'
+                                : locked
+                                ? 'bg-slate-200/80 border-slate-400 opacity-60'
+                                : ready
+                                ? 'bg-emerald-50 border-emerald-500 hover:bg-emerald-100'
+                                : 'bg-rose-50/90 border-rose-300 hover:bg-rose-100'
+                            }`}
+                          >
+                            {cid === 'tet_feast' || cid === 'banh_chung' ? (
+                              <FarmSpriteIcon id="mam_co_tet" className="w-6 h-6" />
+                            ) : (
+                              <span className="text-lg leading-none">{c.icon}</span>
+                            )}
+                            {locked && (
+                              <span className="absolute bottom-0 right-0.5 text-[8px] font-black text-slate-700 bg-white/80 px-0.5 rounded">
+                                Lv{minLv}
+                              </span>
+                            )}
+                          </button>
+                        );
+                      })}
+                    </div>
+
+                    {/* Bàn ghép [NL] -> [Thành phẩm] */}
+                    <div className="p-2 rounded-xl bg-[#d6cab2] border-2 border-[#8c7a5b] space-y-1.5">
+                      <div className="flex items-center justify-between gap-1 text-[11px] font-extrabold text-amber-950">
+                        <span className="truncate">{activeRecipe.name}</span>
+                        <span className="shrink-0 text-amber-900">~{activeRecipe.sellPrice}💰</span>
+                      </div>
+                      <div className="flex items-center justify-between gap-1.5">
+                        <div className="flex items-center gap-1 flex-wrap">
+                          {activeIngList.map(([iid, rawNeed]) => {
+                            const need = Number(rawNeed);
+                            const g = getFarmGoodInfo(iid);
+                            const have = myFarm.inventory?.[iid] || 0;
+                            const ok = have >= need;
+                            return (
+                              <div
+                                key={`craft-ing-${iid}`}
+                                title={`${g.name}: ${have}/${need}`}
+                                className={`relative w-10 h-10 rounded-lg border-2 flex items-center justify-center ${
+                                  ok ? 'bg-[#f4efe4] border-[#78716c]' : 'bg-rose-100 border-rose-400'
+                                }`}
+                              >
+                                <span className="text-lg leading-none">{g.icon}</span>
+                                <span
+                                  className={`absolute bottom-0 right-0.5 text-[9px] font-black leading-none px-0.5 rounded ${
+                                    ok ? 'text-emerald-800 bg-white/85' : 'text-rose-700 bg-white/90'
+                                  }`}
+                                >
+                                  {have}/{need}
+                                </span>
+                              </div>
+                            );
+                          })}
+                        </div>
+                        <span className="text-base font-black text-amber-900 shrink-0">➔</span>
+                        <div className="flex items-center gap-1.5 shrink-0">
+                          <div className="w-10 h-10 rounded-lg border-2 border-amber-700 bg-amber-50 flex items-center justify-center">
+                            {activeRecipeId === 'tet_feast' || activeRecipeId === 'banh_chung' ? (
+                              <FarmSpriteIcon id="mam_co_tet" className="w-7 h-7" />
+                            ) : (
+                              <span className="text-xl leading-none">{activeRecipe.icon}</span>
+                            )}
+                          </div>
+                          <button
+                            type="button"
+                            disabled={activeLocked}
+                            onClick={() => onCookCombo(activeRecipeId)}
+                            className={`px-2.5 py-2 rounded-xl font-black text-[11px] whitespace-nowrap ${
+                              activeLocked
+                                ? 'bg-slate-300 text-slate-500 cursor-not-allowed'
+                                : activeHasAll
+                                ? 'bg-emerald-600 hover:bg-emerald-700 text-white cursor-pointer shadow-xs'
+                                : 'bg-rose-500 hover:bg-rose-600 text-white cursor-pointer'
+                            }`}
+                          >
+                            {activeLocked ? `Lv.${activeMinLv}` : activeHasAll ? 'Chế biến' : 'Thiếu NL'}
+                          </button>
+                        </div>
+                      </div>
+                    </div>
+
+                    {/* Hàng chờ nấu & Ép cám gọn */}
+                    {(myFarm.slaughterQueue || []).length > 0 && (
+                      <div className="flex flex-wrap gap-1">
                         {myFarm.slaughterQueue.map((q) => {
                           const pInfo = getFarmGoodInfo(q.productId);
                           const rem = Math.max(0, Math.ceil((q.readyAt - nowMs) / 1000));
                           return (
-                            <div key={q.uid} className="flex items-center justify-between bg-white px-2.5 py-1.5 rounded-xl border border-red-100 text-xs">
-                              <span className="font-bold text-slate-800">{pInfo.icon} {pInfo.name}</span>
+                            <div key={q.uid} className="flex items-center gap-1 bg-white px-2 py-1 rounded-lg border border-red-200 text-[10.5px] font-bold">
+                              <span>{pInfo.icon}</span>
                               {rem === 0 ? (
-                                <button
-                                  type="button"
-                                  onClick={onCollectAll}
-                                  className="px-2.5 py-1 rounded-lg bg-amber-500 text-white font-black text-[11px] cursor-pointer"
-                                >
+                                <button type="button" onClick={onCollectAll} className="px-1.5 py-0.5 rounded bg-amber-500 text-white font-black cursor-pointer">
                                   Nhận!
                                 </button>
                               ) : (
-                                <div className="flex items-center gap-1.5">
-                                  <span className="text-red-600 font-bold">{rem}s</span>
-                                  <button
-                                    type="button"
-                                    onClick={() => onInstantDiamondFinish('slaughter', q.uid)}
-                                    className="px-2 py-0.5 rounded-lg bg-cyan-500 text-white font-bold text-[10px] cursor-pointer"
-                                  >
+                                <>
+                                  <span className="text-red-600">{rem}s</span>
+                                  <button type="button" onClick={() => onInstantDiamondFinish('slaughter', q.uid)} className="px-1 py-0.5 rounded bg-cyan-500 text-white text-[9.5px] font-black cursor-pointer">
                                     1💎
                                   </button>
-                                </div>
+                                </>
                               )}
                             </div>
                           );
@@ -1017,93 +1474,533 @@ export default function HayDayFloatingPanels({
                       </div>
                     )}
 
-                    <div className="pt-2 border-t border-red-200 space-y-1.5">
-                      <div className="text-[11px] font-extrabold text-slate-700 flex items-center gap-1">
-                        <Utensils className="w-3.5 h-3.5 text-red-600" /> Chuỗi Chế Biến Thực Phẩm:
+                    <button
+                      type="button"
+                      onClick={() => onCraftAnimalFeed?.()}
+                      className="w-full py-1.5 rounded-xl bg-lime-600 hover:bg-lime-700 text-white text-[11px] font-black cursor-pointer"
+                    >
+                      🥣 Ép 3 Túi Cám (2🌽 + 1🌾)
+                    </button>
+                  </div>
+                );
+
+                return (
+                <>
+                  {/* Thanh 4 Tab + Sức chứa gọn */}
+                  <div className="grid grid-cols-4 gap-1 bg-amber-100 p-1 rounded-2xl text-[10.5px] sm:text-xs font-extrabold">
+                    <button
+                      type="button"
+                      onClick={() => onChangeWarehouseTab?.('inventory')}
+                      className={`py-1.5 rounded-xl cursor-pointer ${warehouseTab === 'inventory' ? 'bg-white text-amber-950 shadow-2xs' : 'text-amber-800'}`}
+                    >
+                      📦 Kho ({usedStorage})
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => onChangeWarehouseTab?.('plots')}
+                      className={`py-1.5 rounded-xl cursor-pointer ${warehouseTab === 'plots' ? 'bg-white text-emerald-800 shadow-2xs' : 'text-amber-800'}`}
+                    >
+                      🌱 Vườn ({unlockedP})
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => onChangeWarehouseTab?.('barn')}
+                      className={`py-1.5 rounded-xl cursor-pointer ${warehouseTab === 'barn' ? 'bg-white text-rose-800 shadow-2xs' : 'text-amber-800'}`}
+                    >
+                      🐄 Chuồng ({hasBarnBuilt ? unlockedB : 0})
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => onChangeWarehouseTab?.('kitchen')}
+                      className={`py-1.5 rounded-xl cursor-pointer ${warehouseTab === 'kitchen' ? 'bg-white text-red-800 shadow-2xs' : 'text-amber-800'}`}
+                    >
+                      🔪 Bếp ({(myFarm.slaughterQueue || []).length})
+                    </button>
+                  </div>
+
+                  {/* Thanh dung lượng siêu gọn */}
+                  <div className="flex items-center gap-2 px-2.5 py-1.5 rounded-xl bg-amber-50 border border-amber-300">
+                    <span className="text-[11px] font-black text-amber-950 shrink-0">📦 {usedStorage}/{maxStorage}</span>
+                    <div className="flex-1 h-2 rounded-full bg-amber-200 overflow-hidden">
+                      <div
+                        className={`h-full ${usedStorage >= maxStorage ? 'bg-red-500' : 'bg-emerald-500'}`}
+                        style={{ width: `${Math.min(100, Math.round((usedStorage / Math.max(1, maxStorage)) * 100))}%` }}
+                      />
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setShopTab('buy');
+                        setBuyFilter('all');
+                        onOpenPanel('shop');
+                      }}
+                      className="px-2 py-0.5 rounded-lg bg-amber-500 hover:bg-amber-600 text-white text-[10px] font-black cursor-pointer shrink-0"
+                    >
+                      🛒 Mua
+                    </button>
+                  </div>
+
+                  {warehouseTab === 'inventory' && (
+                    <div className="space-y-2.5">
+                      <div className="grid grid-cols-1 sm:grid-cols-12 gap-2.5 items-start">
+                        {/* Cột trái: Ô Chứa Đồ kiểu lưới slot gọn */}
+                        <div className="sm:col-span-6 p-2.5 rounded-2xl bg-[#d6cab2] border-2 border-[#8c7a5b] space-y-2">
+                          <div className="flex items-center justify-between gap-1">
+                            <div className="flex items-center gap-1">
+                              {[
+                                { id: 'all', icon: '✨', title: 'Tất cả' },
+                                { id: 'seeds', icon: '🌱', title: 'Giống & VT' },
+                                { id: 'produce', icon: '🌾', title: 'Nông sản' },
+                                { id: 'crafted', icon: '🍽️', title: 'Món ăn' },
+                              ].map((t) => (
+                                <button
+                                  key={t.id}
+                                  type="button"
+                                  title={t.title}
+                                  onClick={() => setInvCategory(t.id as 'all' | 'seeds' | 'produce' | 'crafted')}
+                                  className={`px-2 py-1 rounded-lg border text-xs font-black cursor-pointer ${
+                                    invCategory === t.id
+                                      ? 'bg-amber-500 border-amber-700 text-white'
+                                      : 'bg-[#efe7d6] border-[#9c8c72] text-amber-950'
+                                  }`}
+                                >
+                                  {t.icon}
+                                </button>
+                              ))}
+                            </div>
+                            <span className="text-[10.5px] font-black text-amber-950">
+                              {filteredSlots.length} ô
+                            </span>
+                          </div>
+
+                          <div className="grid grid-cols-5 gap-1">
+                            {paddedSlots.map((slot, i) => {
+                              if (!slot) {
+                                return (
+                                  <div
+                                    key={`empty-slot-${i}`}
+                                    className="aspect-square rounded-lg bg-[#b8aa90]/75 border border-[#7c6d53]/60 shadow-inner"
+                                  />
+                                );
+                              }
+                              const isSel = selectedSlot?.slotKey === slot.slotKey;
+                              return (
+                                <button
+                                  key={slot.slotKey}
+                                  type="button"
+                                  title={slot.name}
+                                  aria-label={slot.name}
+                                  onClick={() => setSelectedSlotKey(slot.slotKey)}
+                                  className={`relative aspect-square rounded-lg border-2 flex items-center justify-center cursor-pointer transition ${
+                                    isSel
+                                      ? 'bg-amber-100 border-amber-700 ring-2 ring-amber-400'
+                                      : 'bg-[#efe7d6] border-[#7c6d53] hover:bg-[#faf5ea]'
+                                  }`}
+                                >
+                                  {slot.spriteId ? (
+                                    <FarmSpriteIcon id={slot.spriteId} className="w-7 h-7" />
+                                  ) : (
+                                    <span className="text-xl leading-none">{slot.icon}</span>
+                                  )}
+                                  {(slot.kind === 'seed' || slot.kind === 'baby') && (
+                                    <span className="absolute top-0.5 left-0.5 text-[8.5px] leading-none">
+                                      {slot.kind === 'seed' ? '🌱' : '🐣'}
+                                    </span>
+                                  )}
+                                  {(slot.fine || 0) + (slot.premium || 0) > 0 && (
+                                    <span className="absolute top-0.5 left-0.5 text-[8.5px] leading-none">⭐</span>
+                                  )}
+                                  <span className="absolute bottom-0 right-0.5 px-1 rounded bg-slate-900/80 text-white text-[9.5px] font-black leading-tight">
+                                    {slot.count}
+                                  </span>
+                                </button>
+                              );
+                            })}
+                          </div>
+                        </div>
+
+                        {/* Cột phải: Bàn Chế Biến */}
+                        <div className="sm:col-span-6">{renderCompactCraftingBench()}</div>
                       </div>
-                      {['corn_bread', 'banh_chung', 'butter', 'fabric', 'bottled_honey', 'cheese', 'strawberry_juice', 'tet_feast', 'luxury_steak_set'].map((cid) => {
-                        const c = FARM_PRODUCTS[cid as keyof typeof FARM_PRODUCTS];
-                        const ings = 'ingredients' in c && c.ingredients ? c.ingredients : {};
-                        const minLv = 'minLevel' in c ? Number(c.minLevel || 0) : 0;
-                        const locked = (myFarm.level || 0) < minLv;
-                        const ingsTxt = Object.entries(ings)
-                          .map(([iid, q]) => `${getFarmGoodInfo(iid).icon}x${q}`)
-                          .join(' + ');
-                        return (
-                          <div key={cid} className="flex items-center justify-between bg-white p-2 rounded-xl border border-amber-200 text-xs">
+
+                      {/* Thanh Tooltip Chi Tiết Vật Phẩm Đang Chọn */}
+                      <div className="p-2.5 rounded-2xl bg-slate-900 text-amber-50 border-2 border-amber-600 flex items-center justify-between gap-2">
+                        {selectedSlot ? (
+                          <>
                             <div className="flex items-center gap-2 min-w-0">
-                              {(cid === 'tet_feast' || cid === 'banh_chung') && (
-                                <FarmSpriteIcon id="mam_co_tet" className="w-7 h-7 shrink-0" />
-                              )}
+                              <span className="text-2xl shrink-0">{selectedSlot.icon}</span>
                               <div className="min-w-0">
-                                <div className="font-extrabold text-slate-800 truncate">
-                                  {cid === 'tet_feast' || cid === 'banh_chung' ? c.name : `${c.icon} ${c.name}`}
-                                </div>
-                                <div className="text-[10px] text-slate-500">
-                                  {locked ? `Mở khóa ở Level ${minLv}` : `${ingsTxt} → ~${c.sellPrice}💰`}
+                                <div className="text-xs font-black truncate">{selectedSlot.name}</div>
+                                <div className="text-[10.5px] text-amber-200 flex items-center gap-1.5 flex-wrap">
+                                  <span>SL: {selectedSlot.count}</span>
+                                  {selectedSlot.sellPrice ? <span>• ~{selectedSlot.sellPrice}💰</span> : null}
+                                  {(selectedSlot.fine || 0) > 0 && <span>• ✨Tốt:{selectedSlot.fine}</span>}
+                                  {(selectedSlot.premium || 0) > 0 && <span>• 👑Thượng:{selectedSlot.premium}</span>}
                                 </div>
                               </div>
                             </div>
+                            <div className="flex items-center gap-1 shrink-0">
+                              {selectedSlot.kind === 'seed' && (
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    onClosePanel();
+                                    onSetTool({ kind: 'plant', cropId: selectedSlot.id });
+                                  }}
+                                  className="px-2.5 py-1.5 rounded-xl bg-emerald-500 hover:bg-emerald-600 text-white text-[11px] font-black cursor-pointer"
+                                >
+                                  ✋ Cầm Gieo
+                                </button>
+                              )}
+                              {selectedSlot.kind === 'baby' && (
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    onClosePanel();
+                                    onSetTool({ kind: 'animal', animalId: selectedSlot.id });
+                                  }}
+                                  className="px-2.5 py-1.5 rounded-xl bg-amber-500 hover:bg-amber-600 text-white text-[11px] font-black cursor-pointer"
+                                >
+                                  ✋ Cầm Thả
+                                </button>
+                              )}
+                              {selectedSlot.kind === 'good' && (
+                                <button
+                                  type="button"
+                                  onClick={() => onSellToNpc(selectedSlot.id, 1)}
+                                  className="px-2.5 py-1.5 rounded-xl bg-amber-500 hover:bg-amber-600 text-white text-[11px] font-black cursor-pointer"
+                                >
+                                  🏦 Bán 1
+                                </button>
+                              )}
+                            </div>
+                          </>
+                        ) : (
+                          <div className="w-full flex items-center justify-between text-xs text-amber-200">
+                            <span>Kho trống</span>
                             <button
                               type="button"
-                              disabled={locked}
-                              onClick={() => onCookCombo(cid)}
-                              className={`px-2.5 py-1.5 rounded-xl font-black text-[11px] ${
-                                locked ? 'bg-slate-200 text-slate-400 cursor-not-allowed' : 'bg-red-600 text-white cursor-pointer'
-                              }`}
+                              onClick={() => {
+                                setShopTab('buy');
+                                setBuyFilter('seeds');
+                                onOpenPanel('shop');
+                              }}
+                              className="px-2.5 py-1 rounded-xl bg-amber-500 text-white text-[11px] font-black cursor-pointer"
                             >
-                              {locked ? `Lv.${minLv}` : 'Chế biến'}
+                              🛒 Sắm Giống
                             </button>
                           </div>
-                        );
-                      })}
-                      <button
-                        type="button"
-                        onClick={() => onCraftAnimalFeed?.()}
-                        className="w-full mt-1 py-2 rounded-xl bg-lime-600 hover:bg-lime-700 text-white text-xs font-black flex items-center justify-center gap-1.5 cursor-pointer"
-                      >
-                        <span>🥣 Ép 3 Túi Cám Gia Súc (2🌽 + 1🌾)</span>
-                      </button>
+                        )}
+                      </div>
+
+                      {renderBuildingMgmtBar('house', houseCfg, houseLv)}
+
+                      {(myFarm.txHistory || []).length > 0 && (
+                        <div>
+                          <button
+                            type="button"
+                            onClick={() => setShowTxLog((v) => !v)}
+                            className="text-[11px] font-extrabold text-amber-900 hover:underline cursor-pointer"
+                          >
+                            📜 {showTxLog ? 'Ẩn nhật ký' : `Nhật ký (${Math.min(6, (myFarm.txHistory || []).length)})`}
+                          </button>
+                          {showTxLog && (
+                            <div className="mt-1 space-y-1">
+                              {(myFarm.txHistory || []).slice(0, 6).map((tx) => (
+                                <div key={tx.uid} className="text-[10.5px] text-slate-600 bg-white px-2.5 py-1 rounded-lg border border-amber-100">
+                                  {tx.text}
+                                </div>
+                              ))}
+                            </div>
+                          )}
+                        </div>
+                      )}
                     </div>
-                  </div>
+                  )}
 
-                  <div className="grid grid-cols-2 gap-2">
-                    {inventoryEntries.map(([gid, qty]) => {
-                      const info = getFarmGoodInfo(gid);
-                      const qs = myFarm.qualityStock?.[gid];
-                      const fineQ = qs?.fine || 0;
-                      const premQ = qs?.premium || 0;
-                      return (
-                        <div key={gid} className="p-2.5 rounded-xl bg-amber-50 border border-amber-200 flex items-center gap-2">
-                          <span className="text-xl">{info.icon}</span>
-                          <div className="min-w-0">
-                            <div className="text-xs font-extrabold text-amber-950 truncate">{info.name}</div>
-                            <div className="text-[10px] text-slate-600">SL: {qty} • ~{info.sellPrice}💰</div>
-                            {(fineQ > 0 || premQ > 0) && (
-                              <div className="text-[9.5px] font-bold text-amber-700">
-                                {fineQ > 0 ? `✨Tốt:${fineQ} ` : ''}
-                                {premQ > 0 ? `👑Thượng:${premQ}` : ''}
-                              </div>
-                            )}
+                  {warehouseTab === 'barn' && renderBuildingMgmtBar('barn', barnCfg, barnLv)}
+                  {warehouseTab === 'kitchen' && renderBuildingMgmtBar('slaughterhouse', slgCfg, slgLv)}
+                  {warehouseTab === 'kitchen' && renderCompactCraftingBench()}
+
+                  {warehouseTab === 'plots' && (
+                    <div className="space-y-2.5">
+                      <div className="flex flex-wrap gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => onCollectAll()}
+                          className="flex-1 py-1.5 px-3 rounded-xl bg-amber-500 hover:bg-amber-600 text-white text-xs font-black cursor-pointer"
+                        >
+                          🌾 Thu Hết
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => onWaterAllGrowing?.()}
+                          className="flex-1 py-1.5 px-3 rounded-xl bg-sky-500 hover:bg-sky-600 text-white text-xs font-black cursor-pointer"
+                        >
+                          💧 Tưới Tất Cả Vườn
+                        </button>
+                      </div>
+
+                      <div className="p-2 rounded-2xl bg-emerald-50 border border-emerald-200 space-y-1.5">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-[11px] font-extrabold text-emerald-900">🌱 Hạt Giống:</span>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setShopTab('buy');
+                              setBuyFilter('seeds');
+                              onOpenPanel('shop');
+                            }}
+                            className="px-2 py-0.5 rounded-lg bg-amber-500 text-white text-[10px] font-black cursor-pointer"
+                          >
+                            🛒 Mua
+                          </button>
+                        </div>
+                        {Object.values(FARM_CROPS).every((c) => (myFarm.items?.[`seed_${c.id}`] || 0) <= 0) ? (
+                          <div className="text-xs text-slate-600">Chưa có hạt giống.</div>
+                        ) : (
+                          <div className="flex flex-wrap gap-1.5">
+                            {Object.values(FARM_CROPS)
+                              .filter((c) => (myFarm.items?.[`seed_${c.id}`] || 0) > 0)
+                              .map((c) => {
+                                const have = myFarm.items?.[`seed_${c.id}`] || 0;
+                                return (
+                                  <div key={`wh-plant-${c.id}`} className="flex items-center gap-1 bg-white border border-emerald-300 rounded-xl px-2 py-1 text-[11px]">
+                                    <span className="font-extrabold text-emerald-950">{c.icon} x{have}</span>
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        onClosePanel();
+                                        onSetTool({ kind: 'plant', cropId: c.id });
+                                      }}
+                                      className="px-1.5 py-0.5 rounded-lg bg-emerald-600 text-white text-[10px] font-black cursor-pointer"
+                                    >
+                                      ✋ Cầm
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={() => onPlantAllEmpty?.(c.id)}
+                                      className="px-1.5 py-0.5 rounded-lg bg-amber-500 text-white text-[10px] font-black cursor-pointer"
+                                    >
+                                      Gieo Đầy
+                                    </button>
+                                  </div>
+                                );
+                              })}
                           </div>
-                        </div>
-                      );
-                    })}
-                  </div>
+                        )}
+                      </div>
 
-                  {/* Lịch sử biến động kho & giao dịch (GDD Phần VIII.3) */}
-                  {(myFarm.txHistory || []).length > 0 && (
-                    <div className="space-y-1 pt-2 border-t border-amber-200">
-                      <div className="text-[11px] font-extrabold text-amber-950">📜 Nhật Ký Kho &amp; Tài Sản</div>
-                      {(myFarm.txHistory || []).slice(0, 6).map((tx) => (
-                        <div key={tx.uid} className="text-[10.5px] text-slate-600 bg-white px-2.5 py-1 rounded-lg border border-amber-100">
-                          {tx.text}
+                      <div className="grid grid-cols-2 sm:grid-cols-3 gap-1.5">
+                        {activePlots.map((p, idx) => {
+                          const c = p?.cropId ? FARM_CROPS[p.cropId as keyof typeof FARM_CROPS] : null;
+                          const prog = getPlotProgress(p, nowMs);
+                          const firstOwnedSeed = Object.values(FARM_CROPS).find((cr) => (myFarm.items?.[`seed_${cr.id}`] || 0) > 0);
+                          return (
+                            <div key={idx} className="p-2 rounded-2xl bg-white border-2 border-amber-200 flex items-center justify-between gap-1.5">
+                              <div className="flex items-center gap-1.5 min-w-0">
+                                <span className="text-xl">{c ? c.icon : '🟫'}</span>
+                                <div className="min-w-0">
+                                  <div className="text-[11px] font-extrabold text-amber-950 truncate">Ô {idx + 1}</div>
+                                  <div className="text-[10px] text-slate-600 truncate">
+                                    {c ? (prog.ready ? '✨ Chín!' : `${formatDurationSec(prog.remainingSec)}`) : 'Trống'}
+                                  </div>
+                                </div>
+                              </div>
+                              <div className="shrink-0">
+                                {!c ? (
+                                  firstOwnedSeed ? (
+                                    <button
+                                      type="button"
+                                      onClick={() => onPlantCrop(idx, firstOwnedSeed.id)}
+                                      className="px-2 py-1 rounded-xl bg-emerald-600 text-white text-[10px] font-black cursor-pointer"
+                                    >
+                                      Gieo
+                                    </button>
+                                  ) : (
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        setShopTab('buy');
+                                        setBuyFilter('seeds');
+                                        onOpenPanel('shop');
+                                      }}
+                                      className="px-2 py-1 rounded-xl bg-amber-500 text-white text-[10px] font-black cursor-pointer"
+                                    >
+                                      🛒
+                                    </button>
+                                  )
+                                ) : prog.ready ? (
+                                  <button
+                                    type="button"
+                                    onClick={() => onHarvestPlot(idx)}
+                                    className="px-2 py-1 rounded-xl bg-amber-500 text-white text-[10px] font-black cursor-pointer"
+                                  >
+                                    Thu
+                                  </button>
+                                ) : !p.watered ? (
+                                  <button
+                                    type="button"
+                                    onClick={() => onWaterPlot?.(idx)}
+                                    className="px-2 py-1 rounded-xl bg-sky-500 text-white text-[10px] font-black cursor-pointer"
+                                  >
+                                    💧
+                                  </button>
+                                ) : (
+                                  <span className="text-[10px] font-bold text-emerald-600">💧</span>
+                                )}
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  )}
+
+                  {warehouseTab === 'barn' && (
+                    <div className="space-y-2.5">
+                      {!hasBarnBuilt ? (
+                        <div className="p-3 rounded-2xl bg-amber-50 border border-amber-200 text-center space-y-2">
+                          <div className="text-2xl">🐄</div>
+                          <p className="text-xs font-bold text-amber-900">Chưa xây Chuồng</p>
+                          <button
+                            type="button"
+                            onClick={() => onOpenPanel('build')}
+                            className="px-4 py-1.5 rounded-xl bg-amber-500 text-white text-xs font-black cursor-pointer"
+                          >
+                            🏗️ Xây Dựng
+                          </button>
                         </div>
-                      ))}
+                      ) : (
+                        <>
+                          <div className="flex flex-wrap gap-1.5">
+                            <button
+                              type="button"
+                              onClick={() => onFeedAllAnimals?.()}
+                              className="flex-1 py-1.5 px-3 rounded-xl bg-lime-600 hover:bg-lime-700 text-white text-xs font-black cursor-pointer"
+                            >
+                              🌽 Cho Ăn ({hungryInBarn})
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => onCollectAll()}
+                              className="flex-1 py-1.5 px-3 rounded-xl bg-amber-500 hover:bg-amber-600 text-white text-xs font-black cursor-pointer"
+                            >
+                              🥛 Thu Tất Cả
+                            </button>
+                          </div>
+
+                          <div className="space-y-1.5">
+                            {activeAnimals.map((slot, idx) => {
+                              const cfg = slot?.animalId ? FARM_ANIMALS[slot.animalId as keyof typeof FARM_ANIMALS] : null;
+                              const prog = getAnimalProgress(slot, nowMs);
+                              return (
+                                <div key={idx} className="p-2 rounded-2xl bg-white border-2 border-amber-200 space-y-1.5">
+                                  <div className="flex items-center justify-between gap-2">
+                                    <div className="flex items-center gap-2 min-w-0">
+                                      <span className="text-xl">{cfg ? cfg.icon : '🛖'}</span>
+                                      <div className="min-w-0">
+                                        <div className="text-xs font-extrabold text-amber-950 truncate">
+                                          Chuồng {idx + 1} • {cfg ? cfg.name : 'Trống'}
+                                        </div>
+                                        <div className="text-[10px] text-slate-600">
+                                          {!cfg
+                                            ? 'Chưa có thú'
+                                            : prog.hungry
+                                            ? '🌽 Đói'
+                                            : prog.mature
+                                            ? prog.byproductReady
+                                              ? `✨ Thu ${cfg.byproductName}`
+                                              : `⏳ ${formatDurationSec(prog.byproductWaitSec)}`
+                                            : `⏳ ${formatDurationSec(prog.remainingSec)}`}
+                                        </div>
+                                      </div>
+                                    </div>
+
+                                    {cfg && prog.hungry && (
+                                      <div className="flex items-center gap-1 shrink-0">
+                                        <button type="button" onClick={() => onFeedAnimal?.(idx, 'pack')} className="px-2 py-1 rounded-lg bg-lime-600 text-white text-[10px] font-black cursor-pointer">🥣</button>
+                                        <button type="button" onClick={() => onFeedAnimal?.(idx, 'corn')} className="px-2 py-1 rounded-lg bg-amber-500 text-white text-[10px] font-black cursor-pointer">🌽</button>
+                                        <button type="button" onClick={() => onFeedAnimal?.(idx, 'gold')} className="px-2 py-1 rounded-lg bg-emerald-600 text-white text-[10px] font-black cursor-pointer">💰</button>
+                                      </div>
+                                    )}
+                                    {cfg && !prog.hungry && prog.mature && (
+                                      <div className="flex items-center gap-1 shrink-0">
+                                        {prog.byproductReady && (
+                                          <button type="button" onClick={() => onCollectByproduct(idx)} className="px-2.5 py-1 rounded-lg bg-sky-500 text-white text-[10.5px] font-black cursor-pointer">
+                                            {cfg.byproductIcon} Thu
+                                          </button>
+                                        )}
+                                        <button type="button" onClick={() => onSendToSlaughterhouse(idx)} className="px-2.5 py-1 rounded-lg bg-red-600 text-white text-[10.5px] font-black cursor-pointer">
+                                          🔪 Lò mổ
+                                        </button>
+                                      </div>
+                                    )}
+                                  </div>
+
+                                  {!cfg && (() => {
+                                    const ownedBabies = Object.values(FARM_ANIMALS).filter(
+                                      (a) => (myFarm.items?.[`baby_${a.id}`] || 0) > 0 && (myFarm.level || 0) >= (a.minLevel || 1) && (myFarm.buildings?.barn || 1) >= a.minBarnLv
+                                    );
+                                    if (ownedBabies.length === 0) {
+                                      return (
+                                        <div className="flex items-center justify-between gap-2 pt-1 border-t border-amber-100">
+                                          <span className="text-[10.5px] text-slate-600">Kho hết giống</span>
+                                          <button
+                                            type="button"
+                                            onClick={() => {
+                                              setShopTab('buy');
+                                              setBuyFilter('animals');
+                                              onOpenPanel('shop');
+                                            }}
+                                            className="px-2.5 py-1 rounded-xl bg-amber-500 text-white text-[10.5px] font-black cursor-pointer shrink-0"
+                                          >
+                                            🛒 Mua Thú
+                                          </button>
+                                        </div>
+                                      );
+                                    }
+                                    return (
+                                      <div className="flex flex-wrap gap-1 pt-1 border-t border-amber-100">
+                                        {ownedBabies.map((a) => {
+                                          const cnt = myFarm.items?.[`baby_${a.id}`] || 0;
+                                          return (
+                                            <div key={a.id} className="flex items-center gap-1 bg-amber-50 border border-amber-300 rounded-xl px-2 py-1 text-[10.5px]">
+                                              <span className="font-extrabold text-amber-950">{a.icon} x{cnt}</span>
+                                              <button
+                                                type="button"
+                                                onClick={() => onRaiseAnimal(idx, a.id)}
+                                                className="px-1.5 py-0.5 rounded-lg bg-amber-600 text-white text-[10px] font-black cursor-pointer"
+                                              >
+                                                Thả 1
+                                              </button>
+                                              <button
+                                                type="button"
+                                                onClick={() => {
+                                                  onClosePanel();
+                                                  onSetTool({ kind: 'animal', animalId: a.id });
+                                                }}
+                                                className="px-1.5 py-0.5 rounded-lg bg-emerald-600 text-white text-[10px] font-black cursor-pointer"
+                                              >
+                                                ✋ Cầm
+                                              </button>
+                                            </div>
+                                          );
+                                        })}
+                                      </div>
+                                    );
+                                  })()}
+                                </div>
+                              );
+                            })}
+                          </div>
+                        </>
+                      )}
                     </div>
                   )}
                 </>
-              )}
+                );
+              })()}
 
               {activePanel === 'shop' && (
                 <>
@@ -1146,66 +2043,224 @@ export default function HayDayFloatingPanels({
                   </div>
 
                   {shopTab === 'buy' && (
-                    <div className="space-y-2">
-                      {Object.values(FARM_ITEMS).map((it) => {
-                        const spMap: Record<string, FarmSpriteId> = {
-                          fertilizer: 'nong_cu',
-                          guard_dog: 'cho',
-                          mud_trap: 'bun_tam',
-                          meat_decoy: 'thit',
-                          invis_cloak: 'ao_phu_thuy',
-                          firework_paper: 'xuong_phao',
-                          firework_powder: 'xuong_phao',
-                          animal_feed_pack: 'nong_cu',
-                          tractor: 'nong_cu',
-                          auto_sprinkler: 'gieng',
-                        };
-                        const locked = (myFarm.level || 0) < (it.minLevel || 0);
-                        const isUnique = it.id === 'tractor' || it.id === 'auto_sprinkler';
-                        const owned = isUnique && (myFarm.items?.[it.id] || 0) > 0;
-                        return (
-                          <div key={it.id} className={`p-2.5 rounded-2xl bg-white border-2 border-amber-200 flex items-center justify-between gap-2 ${locked ? 'opacity-65' : ''}`}>
-                            <div className="flex items-center gap-2">
-                              <FarmSpriteIcon id={spMap[it.id] || 'ruong'} className="w-8 h-8" />
-                              <div>
-                                <div className="text-xs font-extrabold text-slate-800">{it.name}</div>
-                                <div className="text-[10px] text-slate-500">
-                                  {locked ? `Mở ở Level ${it.minLevel}` : it.desc}
-                                </div>
-                              </div>
-                            </div>
+                    <div className="space-y-3">
+                      <div className="grid grid-cols-4 gap-1 bg-amber-50 p-1 rounded-xl border border-amber-200 text-[10.5px] font-extrabold">
+                        {[
+                          { id: 'all', label: '✨ Tất cả' },
+                          { id: 'seeds', label: '🌱 Hạt Giống' },
+                          { id: 'animals', label: '🐣 Con Giống' },
+                          { id: 'supplies', label: '🧰 Vật Tư' },
+                        ].map((f) => (
+                          <button
+                            key={f.id}
+                            type="button"
+                            onClick={() => setBuyFilter(f.id as 'all' | 'seeds' | 'animals' | 'supplies')}
+                            className={`py-1 rounded-lg cursor-pointer ${
+                              buyFilter === f.id ? 'bg-amber-500 text-white shadow-2xs' : 'text-amber-900 hover:bg-amber-100'
+                            }`}
+                          >
+                            {f.label}
+                          </button>
+                        ))}
+                      </div>
+
+                      {(inflationMult > 1 || marketCond.id !== 'normal' || upkeepCost > 0) && (
+                        <div className={`px-2.5 py-1.5 rounded-xl border text-[11px] font-bold flex items-center justify-between gap-2 ${
+                          marketCond.id === 'crash'
+                            ? 'bg-rose-50 border-rose-300 text-rose-800'
+                            : 'bg-orange-50 border-orange-300 text-orange-900'
+                        }`}>
+                          <span>{marketCond.label} • Vật giá x{inflationMult}</span>
+                          {upkeepCost > 0 && <span className="shrink-0">Thuế/4p: {upkeepCost}💰</span>}
+                        </div>
+                      )}
+
+                      {(buyFilter === 'all' || buyFilter === 'seeds') && (
+                        <div className="space-y-1.5">
+                          <div className="text-xs font-extrabold text-emerald-900 flex items-center justify-between">
+                            <span>🌱 Hạt Giống Cây Trồng (Mua về Kho để cầm gieo)</span>
                             <button
                               type="button"
-                              disabled={locked || owned}
-                              onClick={() => onBuyItem(it.id)}
-                              className={`shrink-0 px-3 py-1.5 rounded-xl text-xs font-black flex items-center gap-1 ${
-                                owned
-                                  ? 'bg-emerald-100 text-emerald-700 cursor-default'
-                                  : locked
-                                  ? 'bg-slate-200 text-slate-500 cursor-not-allowed'
-                                  : 'bg-amber-500 text-white cursor-pointer'
-                              }`}
+                              onClick={() => {
+                                onChangeWarehouseTab?.('inventory');
+                                onOpenPanel('warehouse');
+                              }}
+                              className="text-[10.5px] text-emerald-700 underline cursor-pointer"
                             >
-                              {owned ? 'Đã có ✓' : locked ? `Lv.${it.minLevel}` : (
-                                <>
-                                  <span>{it.cost}</span>
-                                  <FarmSpriteIcon id="hu_vang" className="w-3.5 h-3.5" />
-                                </>
-                              )}
+                              Mở Kho cầm gieo →
                             </button>
                           </div>
-                        );
-                      })}
+                          {Object.values(FARM_CROPS).map((c) => {
+                            const lockedLv = (myFarm.level || 0) < (c.minLevel || 0);
+                            const lockedGarden = (myFarm.buildings?.garden || 1) < c.minGardenLv;
+                            const locked = lockedLv || lockedGarden;
+                            const owned = myFarm.items?.[`seed_${c.id}`] || 0;
+                            const unitCost = getScaledCost(c.seedCost, inflationMult);
+                            return (
+                              <div key={`buy-s-${c.id}`} className={`p-2 rounded-2xl bg-white border-2 border-emerald-200 flex items-center justify-between gap-2 ${locked ? 'opacity-60' : ''}`}>
+                                <div className="flex items-center gap-2 min-w-0">
+                                  <span className="text-2xl">{c.icon}</span>
+                                  <div className="min-w-0">
+                                    <div className="text-xs font-extrabold text-slate-800 truncate">
+                                      Hạt {c.name}{' '}
+                                      {owned > 0 && <span className="text-emerald-700 font-black">(Kho: {owned})</span>}
+                                    </div>
+                                    <div className="text-[10px] text-slate-500">
+                                      {lockedLv
+                                        ? `Mở ở Level ${c.minLevel}`
+                                        : lockedGarden
+                                        ? `Cần Vườn Lv.${c.minGardenLv}`
+                                        : `${formatDurationSec(c.growSeconds)} • Thu x${c.harvestQty || 1} • ${unitCost}💰/hạt`}
+                                    </div>
+                                  </div>
+                                </div>
+                                <div className="flex items-center gap-1 shrink-0">
+                                  <button
+                                    type="button"
+                                    disabled={locked}
+                                    onClick={() => onBuySeed?.(c.id, 1)}
+                                    className={`px-2.5 py-1.5 rounded-xl text-[11px] font-black ${
+                                      locked ? 'bg-slate-200 text-slate-400 cursor-not-allowed' : 'bg-emerald-600 hover:bg-emerald-700 text-white cursor-pointer'
+                                    }`}
+                                  >
+                                    {locked ? `Lv.${c.minLevel}` : `Mua 1 (${unitCost}💰)`}
+                                  </button>
+                                  {!locked && (
+                                    <button
+                                      type="button"
+                                      onClick={() => onBuySeed?.(c.id, 5)}
+                                      className="px-2 py-1.5 rounded-xl bg-amber-500 hover:bg-amber-600 text-white text-[11px] font-black cursor-pointer"
+                                    >
+                                      x5
+                                    </button>
+                                  )}
+                                </div>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      )}
+
+                      {(buyFilter === 'all' || buyFilter === 'animals') && (
+                        <div className="space-y-1.5">
+                          <div className="text-xs font-extrabold text-amber-950 flex items-center justify-between">
+                            <span>🐣 Con Giống Chăn Nuôi (Mua về Kho → Cầm thả chuồng)</span>
+                          </div>
+                          {Object.values(FARM_ANIMALS).map((a) => {
+                            const lockedLv = (myFarm.level || 0) < (a.minLevel || 1);
+                            const lockedBarn = (myFarm.buildings?.barn || 1) < a.minBarnLv;
+                            const locked = lockedLv || lockedBarn;
+                            const owned = myFarm.items?.[`baby_${a.id}`] || 0;
+                            const unitCost = getScaledCost(a.buyCost, inflationMult);
+                            return (
+                              <div key={`buy-a-${a.id}`} className={`p-2 rounded-2xl bg-white border-2 border-amber-200 flex items-center justify-between gap-2 ${locked ? 'opacity-60' : ''}`}>
+                                <div className="flex items-center gap-2 min-w-0">
+                                  <span className="text-2xl">{a.icon}</span>
+                                  <div className="min-w-0">
+                                    <div className="text-xs font-extrabold text-slate-800 truncate">
+                                      {a.name} giống{' '}
+                                      {owned > 0 && <span className="text-amber-700 font-black">(Kho: {owned})</span>}
+                                    </div>
+                                    <div className="text-[10px] text-slate-500">
+                                      {lockedLv
+                                        ? `Mở ở Level ${a.minLevel}`
+                                        : lockedBarn
+                                        ? `Cần Chuồng Lv.${a.minBarnLv}`
+                                        : `Sản xuất ${a.byproductIcon} ${a.byproductName} • ${unitCost}💰`}
+                                    </div>
+                                  </div>
+                                </div>
+                                <button
+                                  type="button"
+                                  disabled={locked}
+                                  onClick={() => onBuyBabyAnimal?.(a.id, 1)}
+                                  className={`shrink-0 px-3 py-1.5 rounded-xl text-[11px] font-black ${
+                                    locked ? 'bg-slate-200 text-slate-400 cursor-not-allowed' : 'bg-amber-500 hover:bg-amber-600 text-white cursor-pointer'
+                                  }`}
+                                >
+                                  {locked ? `Lv.${a.minLevel}` : `Mua (${unitCost}💰)`}
+                                </button>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      )}
+
+                      {(buyFilter === 'all' || buyFilter === 'supplies') && (
+                        <div className="space-y-2">
+                          <div className="text-xs font-extrabold text-slate-800">🧰 Vật Tư &amp; Thiết Bị Nông Trại</div>
+                          {Object.values(FARM_ITEMS).map((it) => {
+                            const spMap: Record<string, FarmSpriteId> = {
+                              fertilizer: 'nong_cu',
+                              guard_dog: 'cho',
+                              mud_trap: 'bun_tam',
+                              meat_decoy: 'thit',
+                              invis_cloak: 'ao_phu_thuy',
+                              firework_paper: 'xuong_phao',
+                              firework_powder: 'xuong_phao',
+                              animal_feed_pack: 'nong_cu',
+                              tractor: 'nong_cu',
+                              auto_sprinkler: 'gieng',
+                            };
+                            const locked = (myFarm.level || 0) < (it.minLevel || 0);
+                            const isUnique = it.id === 'tractor' || it.id === 'auto_sprinkler';
+                            const owned = isUnique && (myFarm.items?.[it.id] || 0) > 0;
+                            return (
+                              <div key={it.id} className={`p-2.5 rounded-2xl bg-white border-2 border-amber-200 flex items-center justify-between gap-2 ${locked ? 'opacity-65' : ''}`}>
+                                <div className="flex items-center gap-2">
+                                  <FarmSpriteIcon id={spMap[it.id] || 'ruong'} className="w-8 h-8" />
+                                  <div>
+                                    <div className="text-xs font-extrabold text-slate-800">{it.name}</div>
+                                    <div className="text-[10px] text-slate-500">
+                                      {locked ? `Mở ở Level ${it.minLevel}` : it.desc}
+                                    </div>
+                                  </div>
+                                </div>
+                                <button
+                                  type="button"
+                                  disabled={locked || owned}
+                                  onClick={() => onBuyItem(it.id)}
+                                  className={`shrink-0 px-3 py-1.5 rounded-xl text-xs font-black flex items-center gap-1 ${
+                                    owned
+                                      ? 'bg-emerald-100 text-emerald-700 cursor-default'
+                                      : locked
+                                      ? 'bg-slate-200 text-slate-500 cursor-not-allowed'
+                                      : 'bg-amber-500 text-white cursor-pointer'
+                                  }`}
+                                >
+                                  {owned ? 'Đã có ✓' : locked ? `Lv.${it.minLevel}` : (
+                                    <>
+                                      <span>{getScaledCost(it.cost, inflationMult)}</span>
+                                      <FarmSpriteIcon id="hu_vang" className="w-3.5 h-3.5" />
+                                    </>
+                                  )}
+                                </button>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      )}
                     </div>
                   )}
 
                   {shopTab === 'npc' && (
                     <div className="space-y-2">
-                      <div className="p-2.5 rounded-xl bg-amber-50 border border-amber-200 text-xs text-amber-900 flex items-center gap-2">
-                        <Zap className="w-4 h-4 text-amber-600 shrink-0" />
-                        <span>
-                          <strong>HOT Hôm Nay (x1.4):</strong>{' '}
-                          {(world.hotDemands || []).map((id) => `${getFarmGoodInfo(id).icon} ${getFarmGoodInfo(id).name}`).join(' & ')}
+                      <div className="p-2.5 rounded-xl bg-amber-50 border border-amber-200 text-xs text-amber-900 flex items-center justify-between gap-2">
+                        <div className="flex items-center gap-2 min-w-0">
+                          <Zap className="w-4 h-4 text-amber-600 shrink-0" />
+                          <span className="truncate">
+                            <strong>HOT (x1.4):</strong>{' '}
+                            {(world.hotDemands || []).map((id) => `${getFarmGoodInfo(id).icon} ${getFarmGoodInfo(id).name}`).join(' & ')}
+                          </span>
+                        </div>
+                        <span className={`shrink-0 px-2 py-0.5 rounded-lg text-[10px] font-black ${
+                          marketCond.id === 'crash'
+                            ? 'bg-rose-100 text-rose-700'
+                            : marketCond.id === 'boom'
+                            ? 'bg-emerald-100 text-emerald-700'
+                            : 'bg-white text-amber-800'
+                        }`}>
+                          {marketCond.label}
                         </span>
                       </div>
                       {inventoryEntries.map(([gid, qty]) => {
@@ -1583,7 +2638,7 @@ export default function HayDayFloatingPanels({
                           myFarm.extraPlotsBought || 0
                         );
                         const maxPlots = getMaxPlotsByLand(myFarm.landTier || 0, myFarm.buildings?.house, myFarm.level);
-                        const nextPlotCost = getNextPlotCost(ownedPlots);
+                        const nextPlotCost = getScaledCost(getNextPlotCost(ownedPlots), inflationMult);
                         const plotMaxed = ownedPlots >= maxPlots;
                         return (
                           <div className="p-2.5 rounded-2xl bg-amber-50 border-2 border-amber-300 flex items-center justify-between gap-2">
@@ -1614,7 +2669,7 @@ export default function HayDayFloatingPanels({
                       })()}
 
                       <p className="text-[11px] text-amber-900 bg-amber-50 border border-amber-200 px-3 py-1.5 rounded-xl font-semibold">
-                        ✨ Lên cấp cao &amp; mở rộng đất để xây thêm nhiều biệt thự, nhà máy, chuồng &amp; công trình!
+                        ✨ Tự do xây nhiều nhà &amp; công trình cùng loại để mở rộng trang trại!
                       </p>
                       {Object.values(FARM_STRUCTURES).map((st) => {
                         const builtCount = (myFarm.placedStructures || []).filter((p) => p.structureId === st.id).length;
@@ -1656,7 +2711,7 @@ export default function HayDayFloatingPanels({
                                   : 'bg-amber-500 hover:bg-amber-600 text-white cursor-pointer'
                               }`}
                             >
-                              {lockedLv ? `Lv.${st.minLevel}` : lockedInt ? `${minInt}💖` : maxed ? 'Đã xây' : `Xây ${st.costGold}💰`}
+                              {lockedLv ? `Lv.${st.minLevel}` : lockedInt ? `${minInt}💖` : maxed ? 'Đã xây' : `Xây ${getScaledCost(st.costGold, inflationMult)}💰`}
                             </button>
                           </div>
                         );
@@ -1664,6 +2719,15 @@ export default function HayDayFloatingPanels({
                     </div>
                   ) : (
                     <>
+                      {(() => {
+                        const hDef = getHouseDefenseBonus(myFarm.buildings?.house || 1);
+                        return hDef.chance > 0 ? (
+                          <div className="p-2 rounded-xl bg-indigo-50 border border-indigo-200 text-[11px] font-bold text-indigo-900 flex items-center justify-between">
+                            <span>{hDef.label} đang bảo vệ Nhà Chính</span>
+                            <span>Cấp tối đa: Lv.7</span>
+                          </div>
+                        ) : null;
+                      })()}
                       {(Object.keys(BUILDING_CONFIGS) as BuildingKey[]).map((bk) => {
                         const cfg = BUILDING_CONFIGS[bk];
                         const lv = myFarm.buildings?.[bk] || 1;
@@ -1731,7 +2795,7 @@ export default function HayDayFloatingPanels({
                               }}
                               className="p-2 rounded-xl bg-amber-50 hover:bg-amber-100 border border-amber-200 flex items-center justify-between text-[11px] font-extrabold text-amber-950 cursor-pointer"
                             >
-                              <span>🟫 Ô Đất #{idx + 1}</span>
+                              <span>🟫 Ô Đất {idx + 1}</span>
                               <span className="text-amber-700">Dời</span>
                             </button>
                           ))}
@@ -2617,91 +3681,393 @@ export default function HayDayFloatingPanels({
                 );
               })()}
 
-              {/* MODAL ĐÁM CƯỚI THÀNH THÂN ĐÔI TA */}
-              {activePanel === 'wedding' && (
-                <div className="space-y-3 text-center">
-                  <div className="p-4 rounded-3xl bg-gradient-to-br from-rose-50 via-pink-50 to-amber-50 border-2 border-rose-200 space-y-2.5">
-                    <div className="flex items-center justify-center gap-3">
-                      <FarmSpriteIcon id="chu_re" className="w-16 h-16" />
-                      <span className="text-3xl animate-pulse">💍</span>
-                      <FarmSpriteIcon id="co_dau" className="w-16 h-16" />
+              {/* MODAL HÒM THƯ THÔNG BÁO & ĐƠN ĐẶT HÀNG YÊU CẦU */}
+              {activePanel === 'mailbox' && (() => {
+                const orders = myFarm.specialOrders || [];
+                const mails = myFarm.mailbox || [];
+                const unreadMails = mails.filter((m) => !m.read).length;
+                const openOrderCnt = orders.filter((o) => o.status === 'pending' || o.status === 'accepted').length;
+                return (
+                  <div className="space-y-3">
+                    <div className="grid grid-cols-2 gap-1 bg-amber-100 p-1 rounded-2xl text-xs font-extrabold">
+                      <button
+                        type="button"
+                        onClick={() => setMailTab('orders')}
+                        className={`py-1.5 rounded-xl cursor-pointer ${mailTab === 'orders' ? 'bg-white text-amber-950 shadow-2xs' : 'text-amber-800'}`}
+                      >
+                        📋 Đơn Yêu Cầu ({openOrderCnt})
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setMailTab('inbox')}
+                        className={`py-1.5 rounded-xl cursor-pointer ${mailTab === 'inbox' ? 'bg-white text-blue-900 shadow-2xs' : 'text-amber-800'}`}
+                      >
+                        📬 Hòm Thư ({unreadMails} mới)
+                      </button>
                     </div>
-                    <h4 className="font-serif font-extrabold text-base text-rose-800">
-                      {world.wedding?.married
-                        ? `🎉 ${boyName} & ${girlName} Đã Thành Thân!`
-                        : `Quỹ Kim Cương Tổ Chức Đám Cưới`}
-                    </h4>
-                    {world.wedding?.married ? (
+
+                    {mailTab === 'orders' ? (
                       <div className="space-y-2.5">
-                        <p className="text-xs text-emerald-700 font-bold">
-                          💖 Hai bạn đã chính thức thành vợ chồng trên nông trại! Lễ Đường Thành Thân &amp; bàn tiệc cưới đang rực sáng trên sân!
-                        </p>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            onClosePanel();
-                            onReplayWedding?.();
-                          }}
-                          className="w-full py-2.5 rounded-2xl bg-gradient-to-r from-rose-500 via-pink-500 to-amber-500 text-white text-xs font-black shadow-md cursor-pointer"
-                        >
-                          🎬 Diễn Lại Nghi Thức Bước Lên Thảm Đỏ
-                        </button>
+                        <div className="p-2.5 rounded-2xl bg-amber-50 border border-amber-300 flex items-center justify-between gap-2 text-[11px]">
+                          <span className="text-amber-950 font-semibold">
+                            🔥 Đơn đặt hàng tự động đổ về hằng ngày với <strong>siêu lợi nhuận</strong>. Đơn đã nhận nếu trễ hạn sẽ bị <strong>trừ Gold &amp; Kim cương đền bù</strong>!
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => onRefreshDailyOrders?.()}
+                            className="shrink-0 px-2.5 py-1.5 rounded-xl bg-amber-500 text-white font-black text-[10.5px] cursor-pointer"
+                          >
+                            + Đơn Mới
+                          </button>
+                        </div>
+
+                        {orders.map((ord: SpecialOrder) => {
+                          const remSec = ord.deadlineAt ? Math.max(0, Math.ceil((ord.deadlineAt - nowMs) / 1000)) : ord.durationSec;
+                          const canDeliver = Object.entries(ord.reqs || {}).every(
+                            ([gid, need]) => (myFarm.inventory?.[gid] || 0) >= Number(need || 0)
+                          );
+                          return (
+                            <div
+                              key={ord.uid}
+                              className={`p-3 rounded-2xl border-2 space-y-2 ${
+                                ord.status === 'accepted'
+                                  ? 'bg-emerald-50/70 border-emerald-400'
+                                  : ord.status === 'failed_penalized'
+                                  ? 'bg-rose-50 border-rose-300 opacity-85'
+                                  : ord.status === 'completed' || ord.status === 'declined'
+                                  ? 'bg-slate-50 border-slate-200 opacity-75'
+                                  : 'bg-white border-amber-300'
+                              }`}
+                            >
+                              <div className="flex items-start justify-between gap-2">
+                                <div className="min-w-0">
+                                  <div className="text-xs font-extrabold text-slate-900">
+                                    {ord.clientAvatar} {ord.title}
+                                  </div>
+                                  <div className="text-[10px] text-slate-500 font-semibold">
+                                    Khách đặt: {ord.clientName}
+                                  </div>
+                                </div>
+                                <span
+                                  className={`shrink-0 px-2 py-0.5 rounded-lg text-[9.5px] font-black ${
+                                    ord.status === 'pending'
+                                      ? 'bg-amber-100 text-amber-900'
+                                      : ord.status === 'accepted'
+                                      ? 'bg-emerald-600 text-white animate-pulse'
+                                      : ord.status === 'completed'
+                                      ? 'bg-emerald-100 text-emerald-800'
+                                      : ord.status === 'failed_penalized'
+                                      ? 'bg-rose-600 text-white'
+                                      : 'bg-slate-200 text-slate-600'
+                                  }`}
+                                >
+                                  {ord.status === 'pending'
+                                    ? 'Chờ nhận'
+                                    : ord.status === 'accepted'
+                                    ? `⏳ Còn ${formatDurationSec(remSec)}`
+                                    : ord.status === 'completed'
+                                    ? 'Đã giao ✓'
+                                    : ord.status === 'failed_penalized'
+                                    ? 'Quá hạn (Đã phạt)'
+                                    : 'Đã từ chối'}
+                                </span>
+                              </div>
+
+                              <div className="flex flex-wrap gap-1.5">
+                                {Object.entries(ord.reqs || {}).map(([gid, need]) => {
+                                  const info = getFarmGoodInfo(gid);
+                                  const have = myFarm.inventory?.[gid] || 0;
+                                  return (
+                                    <span
+                                      key={gid}
+                                      className={`px-2 py-0.5 rounded-lg text-[10.5px] font-bold border ${
+                                        have >= Number(need)
+                                          ? 'bg-emerald-50 border-emerald-300 text-emerald-800'
+                                          : 'bg-rose-50 border-rose-200 text-rose-700'
+                                      }`}
+                                    >
+                                      {info.icon} {info.name}: {have}/{need}
+                                    </span>
+                                  );
+                                })}
+                              </div>
+
+                              <div className="flex flex-wrap items-center justify-between gap-1 text-[10.5px] font-extrabold pt-0.5">
+                                <span className="text-emerald-700">
+                                  🎁 Lợi nhuận: +{ord.rewardGold}💰 • +{ord.rewardDiamonds}💎 • +{ord.rewardRep}⭐
+                                </span>
+                                <span className="text-rose-700">
+                                  ⚖️ Hạn {formatDurationSec(ord.durationSec)} • Phạt: -{ord.penaltyGold}💰 -{ord.penaltyDiamonds}💎
+                                </span>
+                              </div>
+
+                              {ord.status === 'pending' && (
+                                <div className="grid grid-cols-2 gap-1.5 pt-1">
+                                  <button
+                                    type="button"
+                                    onClick={() => onAcceptSpecialOrder?.(ord.uid)}
+                                    className="py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-black cursor-pointer"
+                                  >
+                                    ✅ Chấp Nhận Đơn
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => onDeclineSpecialOrder?.(ord.uid)}
+                                    className="py-1.5 rounded-xl bg-slate-200 hover:bg-slate-300 text-slate-700 text-xs font-bold cursor-pointer"
+                                  >
+                                    ❌ Từ Chối
+                                  </button>
+                                </div>
+                              )}
+
+                              {ord.status === 'accepted' && (
+                                <button
+                                  type="button"
+                                  onClick={() => onCompleteSpecialOrder?.(ord.uid)}
+                                  className={`w-full py-2 rounded-xl text-xs font-black cursor-pointer ${
+                                    canDeliver
+                                      ? 'bg-gradient-to-r from-amber-500 to-orange-500 text-white shadow'
+                                      : 'bg-amber-200 text-amber-900'
+                                  }`}
+                                >
+                                  {canDeliver ? `📦 Giao Hoàn Thành (+${ord.rewardGold}💰 +${ord.rewardDiamonds}💎)` : '⏳ Chưa đủ hàng trong Kho — Bấm xem món thiếu'}
+                                </button>
+                              )}
+                            </div>
+                          );
+                        })}
                       </div>
                     ) : (
-                      <>
-                        <p className="text-xs text-slate-600">
-                          Cùng nhau gom đủ <strong>{world.wedding?.goalDiamonds || WEDDING_GOAL_DIAMONDS} 💎 Kim Cương</strong> (từ nhiệm vụ, thành tựu &amp; lên cấp) để làm Lễ Thành Thân nhận quà cưới <strong>+500💰 &amp; +100⭐ mỗi người</strong>!
-                        </p>
-                        <div className="space-y-1 text-left">
-                          <div className="flex justify-between text-xs font-extrabold text-rose-800">
-                            <span>Quỹ Nhẫn Cưới Chung</span>
-                            <span>{world.wedding?.fundDiamonds || 0} / {world.wedding?.goalDiamonds || WEDDING_GOAL_DIAMONDS} 💎</span>
-                          </div>
-                          <div className="w-full h-3 rounded-full bg-rose-100 border border-rose-300 overflow-hidden">
+                      <div className="space-y-2">
+                        <div className="flex items-center justify-between">
+                          <span className="text-xs font-extrabold text-blue-950">📬 Hòm Thư Nông Trại</span>
+                          {unreadMails > 0 && (
+                            <button
+                              type="button"
+                              onClick={() => onMarkMailsRead?.()}
+                              className="px-2.5 py-1 rounded-xl bg-blue-600 text-white text-[10.5px] font-black cursor-pointer"
+                            >
+                              ✓ Đánh dấu đã đọc hết
+                            </button>
+                          )}
+                        </div>
+                        {mails.length === 0 ? (
+                          <div className="p-4 text-center text-xs text-slate-500">Hòm thư hiện chưa có thông báo nào.</div>
+                        ) : (
+                          mails.map((m: FarmMailItem) => (
                             <div
-                              className="h-full bg-gradient-to-r from-rose-500 to-amber-400 transition-all"
-                              style={{
-                                width: `${Math.min(100, Math.round(((world.wedding?.fundDiamonds || 0) / Math.max(1, world.wedding?.goalDiamonds || WEDDING_GOAL_DIAMONDS)) * 100))}%`,
-                              }}
-                            />
-                          </div>
-                          <div className="flex justify-between text-[10px] text-slate-500 font-semibold">
-                            <span>👑 {boyName} đã góp: {world.wedding?.boyContributed || 0}💎</span>
-                            <span>🎀 {girlName} đã góp: {world.wedding?.girlContributed || 0}💎</span>
-                          </div>
-                        </div>
-
-                        <div className="grid grid-cols-2 gap-2 pt-1">
-                          <button
-                            type="button"
-                            onClick={() => onContributeWedding?.(1)}
-                            className="py-2 rounded-xl bg-cyan-500 hover:bg-cyan-600 text-white text-xs font-black cursor-pointer"
-                          >
-                            +1 💎 Góp Quỹ
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => onContributeWedding?.(5)}
-                            className="py-2 rounded-xl bg-indigo-500 hover:bg-indigo-600 text-white text-xs font-black cursor-pointer"
-                          >
-                            +5 💎 Góp Nhanh
-                          </button>
-                        </div>
-
-                        {(world.wedding?.fundDiamonds || 0) >= (world.wedding?.goalDiamonds || WEDDING_GOAL_DIAMONDS) && (
-                          <button
-                            type="button"
-                            onClick={() => onHoldWedding?.()}
-                            className="w-full py-3 rounded-2xl bg-gradient-to-r from-rose-500 via-pink-500 to-amber-500 text-white text-sm font-black shadow-lg animate-bounce cursor-pointer"
-                          >
-                            💒 Tổ Chức Đám Cưới Thành Thân Ngay!
-                          </button>
+                              key={m.uid}
+                              className={`p-3 rounded-2xl border-2 space-y-1 ${
+                                m.kind === 'order_penalty'
+                                  ? 'bg-rose-50 border-rose-300'
+                                  : m.kind === 'order_done'
+                                  ? 'bg-emerald-50 border-emerald-300'
+                                  : !m.read
+                                  ? 'bg-blue-50 border-blue-300'
+                                  : 'bg-white border-amber-200 opacity-85'
+                              }`}
+                            >
+                              <div className="flex items-center justify-between gap-2">
+                                <div className="text-xs font-extrabold text-slate-900">{m.title}</div>
+                                <span className="text-[10px] text-slate-500 shrink-0">
+                                  {new Date(m.timestamp).toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' })}
+                                </span>
+                              </div>
+                              <p className="text-[11px] text-slate-700 leading-relaxed">{m.body}</p>
+                            </div>
+                          ))
                         )}
-                      </>
+                      </div>
                     )}
                   </div>
-                </div>
-              )}
+                );
+              })()}
+
+              {/* MODAL ĐÁM CƯỚI & HÔN NHÂN ĐÔI TA */}
+              {activePanel === 'wedding' && (() => {
+                const wed = world.wedding;
+                const isMarriedNow = Boolean(wed?.married);
+                const curRingLv = Math.max(1, Number(wed?.ringLevel || 1));
+                const ringTier = WEDDING_RING_TIERS[curRingLv - 1] || WEDDING_RING_TIERS[0];
+                const nextRing = curRingLv < WEDDING_RING_TIERS.length ? WEDDING_RING_TIERS[curRingLv] : null;
+                const partyCdRem = Math.max(0, Math.ceil(((wed?.lastPartyAt || 0) + 180000 - nowMs) / 1000));
+                const goal = wed?.goalDiamonds || WEDDING_GOAL_DIAMONDS;
+                const fund = wed?.fundDiamonds || 0;
+
+                return (
+                  <div className="space-y-3 text-center">
+                    <div className="p-3.5 rounded-3xl bg-gradient-to-br from-rose-50 via-pink-50 to-amber-50 border-2 border-rose-200 space-y-2.5">
+                      <div className="flex items-center justify-center gap-3">
+                        <FarmSpriteIcon id="chu_re" className="w-14 h-14" />
+                        <span className="text-3xl animate-pulse">{isMarriedNow ? ringTier.icon : '💍'}</span>
+                        <FarmSpriteIcon id="co_dau" className="w-14 h-14" />
+                      </div>
+                      <h4 className="font-serif font-extrabold text-base text-rose-800">
+                        {isMarriedNow ? `💍 ${boyName} & ${girlName} Đã Thành Thân!` : 'Quỹ Kim Cương Thành Thân'}
+                      </h4>
+
+                      {/* Chọn Chủ Đề Lễ Đường & Lời Thề Trăm Năm */}
+                      <div className="p-2.5 rounded-2xl bg-white/90 border border-rose-200 space-y-2 text-left">
+                        <div className="flex items-center justify-between text-[11px] font-black text-rose-900">
+                          <span>🎨 Chủ đề Thảm &amp; Lễ Đường</span>
+                        </div>
+                        <div className="grid grid-cols-3 gap-1">
+                          {Object.values(WEDDING_THEMES).map((th) => {
+                            const activeTh = (weddingThemeDraft || wed?.theme || 'royal_red') === th.id;
+                            return (
+                              <button
+                                key={th.id}
+                                type="button"
+                                onClick={() => setWeddingThemeDraft(th.id as WeddingThemeId)}
+                                className={`py-1.5 px-1 rounded-xl border text-[10.5px] font-black cursor-pointer ${
+                                  activeTh
+                                    ? 'bg-rose-500 border-rose-700 text-white shadow-2xs'
+                                    : 'bg-rose-50 border-rose-200 text-rose-900'
+                                }`}
+                              >
+                                {th.icon} {th.name.split(' ')[0]}
+                              </button>
+                            );
+                          })}
+                        </div>
+                        <div className="flex gap-1.5">
+                          <input
+                            type="text"
+                            maxLength={60}
+                            value={vowDraft}
+                            onChange={(e) => setVowDraft(e.target.value)}
+                            placeholder="Lời thề của bạn trên Lễ Đường..."
+                            className="flex-1 min-w-0 px-2.5 py-1.5 rounded-xl border border-rose-200 bg-rose-50/40 text-xs font-bold text-slate-800 focus:outline-none focus:border-rose-400"
+                          />
+                          <button
+                            type="button"
+                            onClick={() => onSaveWeddingSettings?.(weddingThemeDraft, vowDraft)}
+                            className="px-3 py-1.5 rounded-xl bg-rose-500 hover:bg-rose-600 text-white text-[11px] font-black cursor-pointer shrink-0"
+                          >
+                            Lưu
+                          </button>
+                        </div>
+                      </div>
+
+                      {isMarriedNow ? (
+                        <div className="space-y-2.5 text-left">
+                          {/* Giấy Chứng Nhận Thành Thân */}
+                          <div className="p-2.5 rounded-2xl bg-white border-2 border-amber-300 space-y-1 text-[11px]">
+                            <div className="flex items-center justify-between font-black text-amber-900">
+                              <span>📜 Thiệp Hôn Nhân Đôi Ta</span>
+                              <span className="text-rose-600">Tiệc: {wed?.partyCount || 0} lần</span>
+                            </div>
+                            <div className="text-slate-700">
+                              👑 <strong>{boyName}:</strong> &quot;{wed?.boyVow || 'Nguyện bên em trọn đời!'}&quot;
+                            </div>
+                            <div className="text-slate-700">
+                              🎀 <strong>{girlName}:</strong> &quot;{wed?.girlVow || 'Nguyện bên anh sớm hôm!'}&quot;
+                            </div>
+                          </div>
+
+                          {/* Nâng Cấp Nhẫn Cưới & Đặc Quyền Vợ Chồng */}
+                          <div className="p-2.5 rounded-2xl bg-amber-50 border-2 border-amber-300 space-y-1.5">
+                            <div className="flex items-center justify-between">
+                              <span className="text-xs font-black text-amber-950">
+                                {ringTier.icon} {ringTier.name} (Lv.{curRingLv}/5)
+                              </span>
+                              <span className="text-[10.5px] font-black text-emerald-700">+{ringTier.sellBonusPct}%💰</span>
+                            </div>
+                            <div className="text-[10.5px] text-amber-900 font-semibold">{ringTier.desc}</div>
+                            {nextRing ? (
+                              <button
+                                type="button"
+                                onClick={() => onUpgradeWeddingRing?.()}
+                                className="w-full py-1.5 rounded-xl bg-gradient-to-r from-amber-500 to-orange-500 text-white text-[11px] font-black cursor-pointer"
+                              >
+                                💎 Nâng Nhẫn Lv.{nextRing.level} ({nextRing.costDiamonds}💎 → +{nextRing.sellBonusPct}%💰)
+                              </button>
+                            ) : (
+                              <div className="text-center text-[10.5px] font-black text-emerald-700">
+                                ✨ Nhẫn Kim Cương Cấp Tối Đa!
+                              </div>
+                            )}
+                          </div>
+
+                          {/* Khai Tiệc Cưới & Diễn Lại Nghi Thức */}
+                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+                            <button
+                              type="button"
+                              disabled={partyCdRem > 0}
+                              onClick={() => onHostWeddingParty?.()}
+                              className={`py-2 px-3 rounded-2xl text-xs font-black shadow-sm ${
+                                partyCdRem > 0
+                                  ? 'bg-slate-200 text-slate-500 cursor-not-allowed'
+                                  : 'bg-gradient-to-r from-amber-500 to-rose-500 text-white cursor-pointer'
+                              }`}
+                            >
+                              {partyCdRem > 0
+                                ? `🥂 Chờ Tiệc (${partyCdRem}s)`
+                                : '🥂 Khai Tiệc Mừng Hỷ (+180💰 +1💎)'}
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                onClosePanel();
+                                onReplayWedding?.();
+                              }}
+                              className="py-2 px-3 rounded-2xl bg-gradient-to-r from-rose-500 via-pink-500 to-amber-500 text-white text-xs font-black shadow-sm cursor-pointer"
+                            >
+                              🎬 Diễn Lại Nghi Thức Bước Lên Thảm Đỏ
+                            </button>
+                          </div>
+                        </div>
+                      ) : (
+                        <>
+                          <div className="space-y-1 text-left">
+                            <div className="flex justify-between text-xs font-extrabold text-rose-800">
+                              <span>Quỹ Nhẫn Cưới ({fund}/{goal} 💎)</span>
+                              <span>🎁 +500💰 &amp; +100⭐ + Buff Nhẫn!</span>
+                            </div>
+                            <div className="w-full h-3 rounded-full bg-rose-100 border border-rose-300 overflow-hidden">
+                              <div
+                                className="h-full bg-gradient-to-r from-rose-500 to-amber-400 transition-all"
+                                style={{ width: `${Math.min(100, Math.round((fund / Math.max(1, goal)) * 100))}%` }}
+                              />
+                            </div>
+                            <div className="flex justify-between text-[10px] text-slate-500 font-semibold">
+                              <span>👑 {boyName}: {wed?.boyContributed || 0}💎</span>
+                              <span>🎀 {girlName}: {wed?.girlContributed || 0}💎</span>
+                            </div>
+                          </div>
+
+                          <div className="grid grid-cols-2 gap-2">
+                            <button
+                              type="button"
+                              onClick={() => onContributeWedding?.(1)}
+                              className="py-2 rounded-xl bg-cyan-500 hover:bg-cyan-600 text-white text-xs font-black cursor-pointer"
+                            >
+                              +1 💎 Góp Quỹ
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => onContributeWedding?.(5)}
+                              className="py-2 rounded-xl bg-indigo-500 hover:bg-indigo-600 text-white text-xs font-black cursor-pointer"
+                            >
+                              +5 💎 Góp Nhanh
+                            </button>
+                          </div>
+
+                          {fund >= goal && (
+                            <button
+                              type="button"
+                              onClick={() => onHoldWedding?.()}
+                              className="w-full py-3 rounded-2xl bg-gradient-to-r from-rose-500 via-pink-500 to-amber-500 text-white text-sm font-black shadow-lg animate-bounce cursor-pointer"
+                            >
+                              💒 Tổ Chức Đám Cưới Thành Thân Ngay!
+                            </button>
+                          )}
+                        </>
+                      )}
+                    </div>
+                  </div>
+                );
+              })()}
 
               {activePanel === 'quests' && (
                 <div className="space-y-2.5">

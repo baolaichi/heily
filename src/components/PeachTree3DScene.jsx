@@ -158,6 +158,58 @@ function createPotSurfaceTextures(pot) {
         bCtx.closePath();
         bCtx.fill();
       }
+    } else if (pattern === 'dragon') {
+      // Vảy rồng chạm khắc nổi & vân mây hoàng gia viền vàng đôi
+      for (let row = 0; row < 5; row++) {
+        const yBase = 56 + row * 28;
+        const offsetX = (row % 2) * 16;
+        for (let x = -16; x < 528; x += 32) {
+          cCtx.strokeStyle = rim;
+          cCtx.lineWidth = 2.6;
+          cCtx.beginPath();
+          cCtx.arc(x + offsetX, yBase, 16, 0, Math.PI);
+          cCtx.stroke();
+
+          bCtx.strokeStyle = '#f2f2f2';
+          bCtx.lineWidth = 4;
+          bCtx.beginPath();
+          bCtx.arc(x + offsetX, yBase, 16, 0, Math.PI);
+          bCtx.stroke();
+        }
+      }
+      cCtx.fillStyle = rim;
+      cCtx.fillRect(0, 20, 512, 7);
+      cCtx.fillRect(0, 214, 512, 8);
+      bCtx.fillStyle = '#ffffff';
+      bCtx.fillRect(0, 20, 512, 7);
+      bCtx.fillRect(0, 214, 512, 8);
+    } else if (pattern === 'celadon') {
+      // Men rạn ngọc cổ & cành tùng thanh tao
+      cCtx.strokeStyle = 'rgba(15, 118, 110, 0.25)';
+      cCtx.lineWidth = 1.2;
+      bCtx.strokeStyle = '#585858';
+      bCtx.lineWidth = 1.5;
+      for (let i = 0; i < 40; i++) {
+        const sx = (i * 67) % 512;
+        const sy = (i * 37) % 240;
+        cCtx.beginPath();
+        cCtx.moveTo(sx, sy);
+        cCtx.lineTo(sx + ((i % 3) - 1) * 26, sy + 28);
+        cCtx.stroke();
+        bCtx.beginPath();
+        bCtx.moveTo(sx, sy);
+        bCtx.lineTo(sx + ((i % 3) - 1) * 26, sy + 28);
+        bCtx.stroke();
+      }
+      for (let x = 32; x < 512; x += 96) {
+        cCtx.fillStyle = rim;
+        cCtx.fillRect(x, 36, 48, 3);
+        cCtx.beginPath();
+        cCtx.arc(x + 24, 128, 14, 0, Math.PI * 2);
+        cCtx.strokeStyle = secondary;
+        cCtx.lineWidth = 2.5;
+        cCtx.stroke();
+      }
     } else {
       // Gốm xoay mộc
       for (let y = 12; y < 256; y += 14) {
@@ -444,26 +496,82 @@ function buildLuxuryPot3D(pot, rootGroup) {
     }
   }
 
-  // Tai quai 3D sang trọng (Đỉnh đồng, Hoàng Kim, Sa thạch, Long Phụng Đế Vương)
+  // Tai quai 3D chạm khắc + đầu lân/vòng ngậm sang trọng (Đỉnh đồng, Hoàng Kim, Sa thạch, Cửu Long)
   if (shape === 'tripod') {
     for (const side of [-1, 1]) {
+      const mount = new THREE.Mesh(new THREE.SphereGeometry(0.11, 12, 10), potAccentMat);
+      mount.scale.set(0.65, 1, 1);
+      mount.position.set(side * 0.94, 0.94, 0);
       const ear = new THREE.Mesh(new THREE.TorusGeometry(0.16, 0.045, 10, 24, Math.PI * 1.25), potAccentMat);
       ear.position.set(side * 0.96, 1.08, 0);
       ear.rotation.z = side > 0 ? -0.45 : 0.45;
-      rootGroup.add(ear);
+      rootGroup.add(mount, ear);
     }
   } else if (shape === 'urn' || shape === 'imperial') {
     for (const side of [-1, 1]) {
+      const rosette = new THREE.Mesh(new THREE.CylinderGeometry(0.13, 0.13, 0.06, 16), potAccentMat);
+      rosette.rotation.z = Math.PI / 2;
+      rosette.position.set(side * 0.97, 0.74, 0);
       const handle = new THREE.Mesh(new THREE.TorusGeometry(0.16, 0.04, 12, 24, Math.PI), potAccentMat);
       handle.position.set(side * 0.98, 0.72, 0);
       handle.rotation.z = side > 0 ? -Math.PI / 2 : Math.PI / 2;
-      rootGroup.add(handle);
+      rootGroup.add(rosette, handle);
       if (shape === 'imperial') {
         const dropRing = new THREE.Mesh(new THREE.TorusGeometry(0.11, 0.025, 8, 20), potAccentMat);
-        dropRing.position.set(side * 1.09, 0.56, 0);
+        dropRing.position.set(side * 1.1, 0.54, 0);
         dropRing.rotation.y = Math.PI / 2;
         rootGroup.add(dropRing);
       }
+    }
+  }
+
+  // Đĩa lót chân chậu chạm khắc + vòng hạt ngọc cổ chậu cho chậu cao cấp
+  if ((pot?.price || 0) > 0 || shape !== 'classic') {
+    const saucerBase = new THREE.Mesh(new THREE.CylinderGeometry(1.04, 0.92, 0.055, 36), potFootMat);
+    saucerBase.position.y = 0.275;
+    saucerBase.receiveShadow = true;
+    const saucerRim = new THREE.Mesh(new THREE.TorusGeometry(1.03, 0.024, 10, 36), potAccentMat);
+    saucerRim.rotation.x = Math.PI / 2;
+    saucerRim.position.y = 0.295;
+    rootGroup.add(saucerBase, saucerRim);
+
+    const beadGeo = new THREE.SphereGeometry(0.032, 8, 8);
+    const beadCount = 18;
+    for (let b = 0; b < beadCount; b++) {
+      const ang = (b * Math.PI * 2) / beadCount;
+      const bead = new THREE.Mesh(beadGeo, potAccentMat);
+      bead.position.set(Math.cos(ang) * 0.97, 0.91, Math.sin(ang) * 0.97);
+      rootGroup.add(bead);
+    }
+  }
+
+  // Nạm đá quý quanh thân cho các dòng chậu thượng hạng
+  if (
+    finish === 'gold' ||
+    finish === 'imperial' ||
+    finish === 'obsidian' ||
+    finish === 'jade' ||
+    (pot?.price || 0) >= 230
+  ) {
+    const gemStudGeo = new THREE.OctahedronGeometry(0.055, 0);
+    const gemMat = new THREE.MeshPhysicalMaterial({
+      color: new THREE.Color(potRimColor),
+      emissive: new THREE.Color(potPrimary),
+      emissiveIntensity: 0.35,
+      roughness: 0.1,
+      clearcoat: 1,
+    });
+    for (let g = 0; g < 8; g++) {
+      const ang = (g * Math.PI * 2) / 8 + Math.PI / 8;
+      if (Math.abs(Math.cos(ang)) > 0.92 || Math.abs(Math.sin(ang)) > 0.92) continue;
+      const bezel = new THREE.Mesh(new THREE.TorusGeometry(0.068, 0.015, 8, 16), potAccentMat);
+      const radius = 0.97;
+      bezel.position.set(Math.sin(ang) * radius, 0.66, Math.cos(ang) * radius);
+      bezel.rotation.y = ang;
+      const gem = new THREE.Mesh(gemStudGeo, gemMat);
+      gem.position.set(Math.sin(ang) * (radius + 0.015), 0.66, Math.cos(ang) * (radius + 0.015));
+      gem.rotation.y = ang;
+      rootGroup.add(bezel, gem);
     }
   }
 
@@ -536,6 +644,147 @@ function buildLuxuryPot3D(pot, rootGroup) {
   }
 
   return disposableTextures;
+}
+
+// Tạo đế đặt cây 3D đa kiểu dáng (Đôn gỗ, Lục giác, Kỷ sơn mài, Đài sen ngọc, Bệ rồng, Pha lê)
+function buildLuxuryStand3D(stand, standGroup) {
+  const shape = stand?.shape || 'round';
+  const finish = stand?.finish || 'wood';
+  const baseCol = stand?.baseColor || '#5c2d16';
+  const trimCol = stand?.trimColor || '#facc15';
+  const clothCol = stand?.clothColor || '#b91c1c';
+
+  const isCrystal = finish === 'crystal';
+  const isMetal = finish === 'gold' || finish === 'imperial';
+  const isGlossy = finish === 'lacquer' || finish === 'jade' || finish === 'marble' || finish === 'obsidian';
+
+  const bodyMat = new THREE.MeshPhysicalMaterial({
+    color: new THREE.Color(baseCol),
+    roughness: isCrystal ? 0.08 : isMetal ? 0.2 : isGlossy ? 0.18 : 0.48,
+    metalness: isMetal ? 0.78 : finish === 'obsidian' ? 0.28 : isCrystal ? 0.1 : 0.1,
+    clearcoat: isCrystal || isGlossy || isMetal ? 1.0 : 0.25,
+    iridescence: isCrystal ? 0.9 : finish === 'lacquer' ? 0.35 : 0,
+    transparent: isCrystal,
+    opacity: isCrystal ? 0.88 : 1,
+    flatShading: shape === 'octagon' || shape === 'hex_tiered' || shape === 'crystal',
+  });
+
+  const trimMat = new THREE.MeshPhysicalMaterial({
+    color: new THREE.Color(trimCol),
+    roughness: 0.2,
+    metalness: 0.86,
+    clearcoat: 0.85,
+  });
+
+  const clothMat = new THREE.MeshStandardMaterial({
+    color: new THREE.Color(clothCol),
+    roughness: isCrystal ? 0.18 : 0.72,
+    metalness: isCrystal ? 0.2 : 0.04,
+  });
+
+  const radialSegs = shape === 'octagon' ? 8 : shape === 'hex_tiered' ? 6 : shape === 'crystal' ? 12 : 48;
+
+  if (shape === 'lotus') {
+    const coreDisc = new THREE.Mesh(new THREE.CylinderGeometry(1.42, 1.56, 0.24, 36), bodyMat);
+    coreDisc.position.y = 0.12;
+    coreDisc.receiveShadow = true;
+    standGroup.add(coreDisc);
+
+    const petalGeo = new THREE.SphereGeometry(0.32, 10, 8);
+    petalGeo.scale(0.85, 0.65, 1.3);
+    for (let i = 0; i < 12; i++) {
+      const ang = (i * Math.PI * 2) / 12;
+      const p = new THREE.Mesh(petalGeo, bodyMat);
+      p.position.set(Math.cos(ang) * 1.48, 0.12, Math.sin(ang) * 1.48);
+      p.rotation.y = -ang + Math.PI / 2;
+      p.rotation.x = 0.38;
+      const tip = new THREE.Mesh(new THREE.SphereGeometry(0.048, 8, 8), trimMat);
+      tip.position.set(Math.cos(ang) * 1.66, 0.18, Math.sin(ang) * 1.66);
+      standGroup.add(p, tip);
+    }
+  } else if (shape === 'footed' || shape === 'hex_tiered') {
+    const legCount = shape === 'hex_tiered' ? 6 : 4;
+    const topPlate = new THREE.Mesh(new THREE.CylinderGeometry(1.5, 1.44, 0.11, radialSegs), bodyMat);
+    topPlate.position.y = 0.2;
+    topPlate.receiveShadow = true;
+    standGroup.add(topPlate);
+
+    for (let i = 0; i < legCount; i++) {
+      const ang = (i * Math.PI * 2) / legCount + Math.PI / legCount;
+      const leg = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.18, 0.2), bodyMat);
+      leg.position.set(Math.cos(ang) * 1.24, 0.09, Math.sin(ang) * 1.24);
+      leg.rotation.y = -ang;
+      const cap = new THREE.Mesh(new THREE.BoxGeometry(0.23, 0.045, 0.23), trimMat);
+      cap.position.set(Math.cos(ang) * 1.24, 0.025, Math.sin(ang) * 1.24);
+      cap.rotation.y = -ang;
+      standGroup.add(leg, cap);
+    }
+  } else if (shape === 'imperial' || shape === 'tiered') {
+    const lowerStep = new THREE.Mesh(new THREE.CylinderGeometry(1.64, 1.74, 0.12, 48), bodyMat);
+    lowerStep.position.y = 0.06;
+    lowerStep.receiveShadow = true;
+    const upperStep = new THREE.Mesh(new THREE.CylinderGeometry(1.42, 1.5, 0.14, 48), bodyMat);
+    upperStep.position.y = 0.19;
+    upperStep.receiveShadow = true;
+    standGroup.add(lowerStep, upperStep);
+
+    const lowTrim = new THREE.Mesh(new THREE.TorusGeometry(1.64, 0.028, 10, 48), trimMat);
+    lowTrim.rotation.x = Math.PI / 2;
+    lowTrim.position.y = 0.12;
+    standGroup.add(lowTrim);
+
+    if (shape === 'imperial') {
+      const knobGeo = new THREE.SphereGeometry(0.055, 10, 8);
+      for (let i = 0; i < 8; i++) {
+        const ang = (i * Math.PI * 2) / 8;
+        const pillar = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.048, 0.14, 8), trimMat);
+        pillar.position.set(Math.cos(ang) * 1.56, 0.18, Math.sin(ang) * 1.56);
+        const orb = new THREE.Mesh(knobGeo, trimMat);
+        orb.position.set(Math.cos(ang) * 1.56, 0.27, Math.sin(ang) * 1.56);
+        standGroup.add(pillar, orb);
+      }
+    }
+  } else {
+    const baseMesh = new THREE.Mesh(new THREE.CylinderGeometry(1.46, 1.62, 0.24, radialSegs), bodyMat);
+    baseMesh.position.y = 0.12;
+    baseMesh.receiveShadow = true;
+    standGroup.add(baseMesh);
+
+    if (isCrystal) {
+      const crystalLight = new THREE.PointLight(new THREE.Color(baseCol), 1.15, 3.8);
+      crystalLight.position.set(0, 0.2, 1.3);
+      standGroup.add(crystalLight);
+
+      const studGeo = new THREE.OctahedronGeometry(0.058, 0);
+      for (let i = 0; i < 12; i++) {
+        const ang = (i * Math.PI * 2) / 12;
+        const stud = new THREE.Mesh(studGeo, trimMat);
+        stud.position.set(Math.cos(ang) * 1.52, 0.22, Math.sin(ang) * 1.52);
+        standGroup.add(stud);
+      }
+    }
+  }
+
+  // Viền kim loại vàng & mặt lụa trải trên mặt đôn
+  if (shape === 'octagon' || shape === 'hex_tiered') {
+    const polyTrim = new THREE.Mesh(new THREE.CylinderGeometry(1.49, 1.49, 0.036, radialSegs), trimMat);
+    polyTrim.position.y = 0.245;
+    standGroup.add(polyTrim);
+  } else {
+    const rimRadius = shape === 'imperial' || shape === 'tiered' ? 1.43 : 1.46;
+    const standTrim = new THREE.Mesh(new THREE.TorusGeometry(rimRadius, 0.032, 12, 64), trimMat);
+    standTrim.rotation.x = Math.PI / 2;
+    standTrim.position.y = 0.245;
+    standGroup.add(standTrim);
+  }
+
+  const matCloth = new THREE.Mesh(
+    new THREE.CylinderGeometry(1.16, 1.2, 0.04, radialSegs === 6 || radialSegs === 8 ? radialSegs : 48),
+    clothMat
+  );
+  matCloth.position.y = 0.26;
+  matCloth.receiveShadow = true;
+  standGroup.add(matCloth);
 }
 
 // Tạo cặp texture vỏ cây đào (gỗ sần + vân ngang đặc trưng thân đào thật)
@@ -919,6 +1168,7 @@ function findHitMeta(obj) {
 export default function PeachTree3DScene({
   level = 1,
   pot,
+  stand = null,
   placedDecor = {},
   backdropId = 'spring_day',
   activeEffect = null,
@@ -942,6 +1192,7 @@ export default function PeachTree3DScene({
   const onCollectBonusRef = useRef(onCollectBonus);
   const onWishClickRef = useRef(onWishClick);
   const potRef = useRef(pot);
+  const standRef = useRef(stand);
 
   useEffect(() => {
     effectRef.current = activeEffect;
@@ -949,6 +1200,7 @@ export default function PeachTree3DScene({
     onCollectBonusRef.current = onCollectBonus;
     onWishClickRef.current = onWishClick;
     potRef.current = pot;
+    standRef.current = stand;
   });
 
   // Persistent Three.js refs (giữ nguyên renderer/scene/camera, chỉ cập nhật từng group riêng biệt)
@@ -960,6 +1212,9 @@ export default function PeachTree3DScene({
     wishSwinging: [],
     animatedButterflies: [],
     twinklingOrbs: [],
+    fairyBulbs: [],
+    bgTwinklers: [],
+    bgLanterns: [],
     ambientParticles: [],
     hazards: [],
     decorAnchors: [],
@@ -970,14 +1225,22 @@ export default function PeachTree3DScene({
   const lixiCount = Math.min(4, placedDecor?.lixi || 0);
   const firecrackerCount = Math.min(2, placedDecor?.firecracker || 0);
   const charmCount = Math.min(2, placedDecor?.charm || 0);
+  const fairyWarmCount = Math.min(2, placedDecor?.fairy_warm || 0);
   const butterflyCount = Math.min(3, placedDecor?.butterfly || 0);
   const birdCount = Math.min(2, placedDecor?.bird || 0);
+  const peachKoiCount = Math.min(2, placedDecor?.peach_koi || 0);
   const flowerRingCount = Math.min(2, placedDecor?.flower_ring || 0);
+  const fairyRainbowCount = Math.min(2, placedDecor?.fairy_rainbow || 0);
   const goldBarCount = Math.min(2, placedDecor?.gold_bar || 0);
+  const loveLockCount = Math.min(2, placedDecor?.love_lock || 0);
+  const miniPagodaCount = Math.min(2, placedDecor?.mini_pagoda || 0);
   const luckyCoinCount = Math.min(2, placedDecor?.lucky_coin || 0);
+  const hasFairyStar = (placedDecor?.fairy_star || 0) >= 1;
   const hasCrystalHeart = (placedDecor?.crystal_heart || 0) >= 1;
   const hasCoupleTag = (placedDecor?.couple_tag || 0) >= 1;
   const hasStarlight = (placedDecor?.starlight || 0) >= 1;
+  const hasCoupleCats = (placedDecor?.couple_cats || 0) >= 1;
+  const hasStoneLantern = (placedDecor?.stone_lantern || 0) >= 1;
 
   // === 1. KHỞI TẠO WEBGL SCENE DUY NHẤT 1 LẦN ===
   useEffect(() => {
@@ -1039,7 +1302,7 @@ export default function PeachTree3DScene({
     const rootGroup = new THREE.Group();
     scene.add(rootGroup);
 
-    // Đôn gỗ + khăn lụa đỏ cố định
+    // Đế đặt cây linh hoạt (standGroup) + vật liệu dùng chung
     const shadowDisc = new THREE.Mesh(
       new THREE.CircleGeometry(2.15, 48),
       new THREE.MeshBasicMaterial({ color: 0x881337, transparent: true, opacity: 0.22 })
@@ -1049,26 +1312,12 @@ export default function PeachTree3DScene({
     rootGroup.add(shadowDisc);
 
     const standMat = new THREE.MeshStandardMaterial({ color: 0x5c2d16, roughness: 0.42, metalness: 0.12 });
-    const standBase = new THREE.Mesh(new THREE.CylinderGeometry(1.45, 1.62, 0.24, 48), standMat);
-    standBase.position.y = 0.12;
-    standBase.receiveShadow = true;
-    rootGroup.add(standBase);
-
     const goldRingMat = new THREE.MeshStandardMaterial({ color: 0xfacc15, roughness: 0.25, metalness: 0.85 });
-    const standTrim = new THREE.Mesh(new THREE.TorusGeometry(1.46, 0.032, 12, 64), goldRingMat);
-    standTrim.rotation.x = Math.PI / 2;
-    standTrim.position.y = 0.24;
-    rootGroup.add(standTrim);
 
-    const matCloth = new THREE.Mesh(
-      new THREE.CylinderGeometry(1.16, 1.2, 0.04, 48),
-      new THREE.MeshStandardMaterial({ color: 0xb91c1c, roughness: 0.72 })
-    );
-    matCloth.position.y = 0.26;
-    matCloth.receiveShadow = true;
-    rootGroup.add(matCloth);
+    const standGroup = new THREE.Group();
+    rootGroup.add(standGroup);
 
-    // Các layer tách biệt hoàn toàn: chậu, cây, phụ kiện, dải lụa ước, sâu/sương
+    // Các layer tách biệt hoàn toàn: đế, chậu, cây, phụ kiện, dải lụa ước, sâu/sương
     const potGroup = new THREE.Group();
     rootGroup.add(potGroup);
 
@@ -1090,6 +1339,9 @@ export default function PeachTree3DScene({
 
     const ambientGroup = new THREE.Group();
     scene.add(ambientGroup);
+
+    const backdropGroup = new THREE.Group();
+    scene.add(backdropGroup);
 
     const fxGroup = new THREE.Group();
     scene.add(fxGroup);
@@ -1248,12 +1500,14 @@ export default function PeachTree3DScene({
       standMat,
       goldRingMat,
       rootGroup,
+      standGroup,
       potGroup,
       treeGroup,
       decorGroup,
       wishGroup,
       hazardGroup,
       ambientGroup,
+      backdropGroup,
       sharedAssets: {
         barkMat,
         youngStemMat,
@@ -1423,6 +1677,28 @@ export default function PeachTree3DScene({
         orb.mesh.scale.setScalar(s);
       });
 
+      lists.fairyBulbs.forEach((bulb) => {
+        const wave = 0.5 + 0.5 * Math.sin(t * bulb.speed + bulb.phase);
+        const on = wave > 0.25 ? 1 : 0.22;
+        bulb.mesh.scale.setScalar(0.82 + wave * 0.38);
+        if (bulb.halo) {
+          bulb.halo.scale.setScalar(0.8 + wave * 0.75);
+          bulb.halo.material.opacity = 0.14 + wave * 0.38;
+        }
+        if (bulb.mesh.material && typeof bulb.mesh.material.emissiveIntensity === 'number') {
+          bulb.mesh.material.emissiveIntensity = 0.45 + on * 1.45;
+        }
+      });
+
+      lists.bgTwinklers.forEach((st) => {
+        const p = 0.65 + 0.45 * Math.sin(t * 2.4 + st.phase);
+        st.mesh.scale.setScalar(p);
+      });
+      lists.bgLanterns.forEach((lt) => {
+        lt.group.position.y = lt.baseY + Math.sin(t * 0.9 + lt.phase) * 0.14;
+        lt.group.rotation.z = Math.sin(t * 1.1 + lt.phase) * 0.06;
+      });
+
       lists.hazards.forEach((hz, idx) => {
         if (hz.kind === 'pest') {
           hz.group.rotation.z = Math.sin(t * 5.2 + idx * 1.7) * 0.18;
@@ -1513,12 +1789,14 @@ export default function PeachTree3DScene({
       window.removeEventListener('resize', onResize);
       if (resizeObserver) resizeObserver.disconnect();
 
+      disposeGroupContents(standGroup);
       disposeGroupContents(potGroup, potTexturesRef.current);
       disposeGroupContents(decorGroup, decorTexturesRef.current);
       disposeGroupContents(wishGroup);
       disposeGroupContents(treeGroup);
       disposeGroupContents(hazardGroup);
       disposeGroupContents(ambientGroup);
+      disposeGroupContents(backdropGroup);
       disposeGroupContents(rootGroup);
       disposeGroupContents(fxGroup);
       leafGeo.dispose();
@@ -1529,26 +1807,180 @@ export default function PeachTree3DScene({
     };
   }, []);
 
-  // === 2. CẬP NHẬT ÁNH SÁNG & MÀU HẠT THEO BỐI CẢNH (ZERO REBUILD) ===
+  // === 2. CẬP NHẬT ÁNH SÁNG, BACKGROUND 3D & MÀU HẠT THEO BỐI CẢNH (ZERO REBUILD) ===
   useEffect(() => {
     const eng = engineRef.current;
     if (!eng) return;
-    const isNight = backdropId === 'tet_night';
-    eng.renderer.toneMappingExposure = isNight ? 1.15 : 1.08;
-    eng.hemiLight.color.setHex(isNight ? 0xfde68a : 0xfff1f2);
+    const isNight =
+      backdropId === 'tet_night' || backdropId === 'starry_galaxy' || backdropId === 'royal_wedding';
+    const isWarmPalace = backdropId === 'golden_palace' || backdropId === 'lantern_street';
+
+    eng.renderer.toneMappingExposure = isNight ? 1.16 : 1.08;
+    eng.hemiLight.color.setHex(
+      backdropId === 'starry_galaxy'
+        ? 0xc7d2fe
+        : isNight
+        ? 0xfde68a
+        : backdropId === 'bamboo_courtyard'
+        ? 0xecfdf5
+        : 0xfff1f2
+    );
     eng.hemiLight.groundColor.setHex(isNight ? 0x311022 : 0x854d0e);
     eng.hemiLight.intensity = isNight ? 0.95 : 1.25;
-    eng.keyLight.color.setHex(isNight ? 0xfbbf24 : 0xfff7ed);
+    eng.keyLight.color.setHex(isNight || isWarmPalace ? 0xfbbf24 : 0xfff7ed);
     eng.keyLight.intensity = isNight ? 1.85 : 2.1;
-    eng.rimLight.color.setHex(isNight ? 0xf43f5e : 0xfbcfe8);
-    eng.warmCoreLight.intensity = isNight ? 2.0 : 0.7;
+    eng.rimLight.color.setHex(
+      backdropId === 'starry_galaxy'
+        ? 0x818cf8
+        : isNight
+        ? 0xf43f5e
+        : 0xfbcfe8
+    );
+    eng.warmCoreLight.intensity = isNight ? 2.1 : 0.75;
     eng.shadowDisc.material.color.setHex(isNight ? 0x090105 : 0x881337);
     eng.sharedAssets.ambientMat.color.setHex(
       level >= 9 ? 0xfda4af : isNight ? 0xfef08a : 0xfecdd3
     );
+
+    // Dựng cảnh nền 3D tách biệt hoàn toàn phía sau (backdropGroup)
+    const { backdropGroup, goldRingMat, sharedAssets } = eng;
+    disposeGroupContents(backdropGroup);
+    const bgTwinklers = [];
+    const bgLanterns = [];
+
+    if (isNight) {
+      // Trăng tròn phát sáng + hào quang + bầu trời sao lấp lánh
+      const moonColor = backdropId === 'starry_galaxy' ? 0xe0e7ff : 0xfef08a;
+      const moon = new THREE.Mesh(
+        new THREE.SphereGeometry(0.46, 20, 16),
+        new THREE.MeshBasicMaterial({ color: moonColor })
+      );
+      moon.position.set(1.75, 3.65, -4.4);
+      const halo = new THREE.Mesh(
+        new THREE.CircleGeometry(0.95, 24),
+        new THREE.MeshBasicMaterial({ color: moonColor, transparent: true, opacity: 0.16, depthWrite: false })
+      );
+      halo.position.set(1.75, 3.65, -4.5);
+      backdropGroup.add(moon, halo);
+
+      const starGeo = new THREE.OctahedronGeometry(0.045, 0);
+      for (let i = 0; i < 34; i++) {
+        const starMat = new THREE.MeshBasicMaterial({
+          color: i % 3 === 0 ? 0xfde047 : i % 3 === 1 ? 0xfbcfe8 : 0xbae6fd,
+        });
+        const star = new THREE.Mesh(starGeo, starMat);
+        star.position.set(
+          Math.sin(i * 2.13) * 3.8,
+          1.1 + ((i * 1.37) % 3.2),
+          -3.6 - (i % 4) * 0.45
+        );
+        backdropGroup.add(star);
+        bgTwinklers.push({ mesh: star, phase: i * 0.65 });
+      }
+    }
+
+    if (backdropId === 'lantern_street' || backdropId === 'golden_palace' || backdropId === 'tet_night') {
+      // Đèn hoa đăng bay lơ lửng phía xa
+      const lanternBodyMat = new THREE.MeshBasicMaterial({ color: 0xfb923c, transparent: true, opacity: 0.78 });
+      const lanternGlowMat = new THREE.MeshBasicMaterial({ color: 0xfef08a, transparent: true, opacity: 0.9 });
+      const coords = [
+        [-2.2, 2.9, -3.2],
+        [-1.3, 3.6, -4.1],
+        [1.9, 2.7, -3.5],
+        [2.3, 3.3, -3.9],
+      ];
+      coords.forEach(([x, y, z], idx) => {
+        const lg = new THREE.Group();
+        lg.position.set(x, y, z);
+        const body = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.11, 0.28, 12), lanternBodyMat);
+        const core = new THREE.Mesh(new THREE.SphereGeometry(0.08, 8, 8), lanternGlowMat);
+        core.position.y = -0.04;
+        lg.add(body, core);
+        backdropGroup.add(lg);
+        bgLanterns.push({ group: lg, baseY: y, phase: idx * 1.7 });
+      });
+    }
+
+    if (backdropId === 'bamboo_courtyard') {
+      // Khóm trúc xanh tạo khung hiên trà thiền định 2 bên
+      const bambooMat = new THREE.MeshStandardMaterial({ color: 0x16a34a, roughness: 0.45 });
+      [-2.35, -2.05, 2.05, 2.38].forEach((bx, bIdx) => {
+        const stalk = new THREE.Mesh(new THREE.CylinderGeometry(0.065, 0.08, 4.4, 10), bambooMat);
+        stalk.position.set(bx, 1.9, -2.8 - (bIdx % 2) * 0.4);
+        stalk.rotation.z = bx < 0 ? -0.04 : 0.04;
+        backdropGroup.add(stalk);
+        for (let node = 0; node < 4; node++) {
+          const ring = new THREE.Mesh(new THREE.TorusGeometry(0.075, 0.015, 6, 12), goldRingMat);
+          ring.rotation.x = Math.PI / 2;
+          ring.position.set(bx, 0.8 + node * 0.9, -2.8 - (bIdx % 2) * 0.4);
+          backdropGroup.add(ring);
+        }
+      });
+    } else if (
+      backdropId === 'spring_day' ||
+      backdropId === 'sunset_river' ||
+      backdropId === 'cherry_mist'
+    ) {
+      // Mặt trời nắng xuân + dãy núi mờ & áng mây phía xa
+      const sunCol = backdropId === 'sunset_river' ? 0xfb7185 : backdropId === 'cherry_mist' ? 0xfbcfe8 : 0xfef08a;
+      const sunOrb = new THREE.Mesh(
+        new THREE.CircleGeometry(0.62, 24),
+        new THREE.MeshBasicMaterial({ color: sunCol, transparent: true, opacity: 0.55, depthWrite: false })
+      );
+      sunOrb.position.set(backdropId === 'sunset_river' ? -1.4 : 1.5, 3.35, -4.4);
+      backdropGroup.add(sunOrb);
+
+      const cloudMat = new THREE.MeshBasicMaterial({
+        color: backdropId === 'cherry_mist' ? 0xfce7f3 : 0xffffff,
+        transparent: true,
+        opacity: 0.45,
+        depthWrite: false,
+      });
+      [[-1.8, 3.1, -3.9], [1.9, 2.8, -4.1]].forEach(([cx, cy, cz], idx) => {
+        const cg = new THREE.Group();
+        cg.position.set(cx, cy, cz);
+        const c1 = new THREE.Mesh(new THREE.SphereGeometry(0.32, 12, 10), cloudMat);
+        c1.scale.set(1.7, 0.55, 0.6);
+        const c2 = new THREE.Mesh(new THREE.SphereGeometry(0.24, 12, 10), cloudMat);
+        c2.position.set(0.32, -0.05, 0);
+        c2.scale.set(1.4, 0.5, 0.6);
+        cg.add(c1, c2);
+        backdropGroup.add(cg);
+        bgLanterns.push({ group: cg, baseY: cy, phase: idx * 2.1 });
+      });
+    } else if (backdropId === 'royal_wedding') {
+      // Cổng vòm hoa hồng & đèn chùm pha lê phía sau lễ đường
+      const archMat = new THREE.MeshBasicMaterial({ color: 0xfb7185, transparent: true, opacity: 0.42, depthWrite: false });
+      const arch = new THREE.Mesh(new THREE.TorusGeometry(2.35, 0.08, 10, 48, Math.PI), archMat);
+      arch.position.set(0, 1.35, -3.4);
+      backdropGroup.add(arch);
+      for (let i = 0; i < 9; i++) {
+        const ang = (i / 8) * Math.PI;
+        const rose = new THREE.Mesh(new THREE.SphereGeometry(0.085, 8, 8), sharedAssets.ribbonMat);
+        rose.position.set(Math.cos(ang) * 2.35, 1.35 + Math.sin(ang) * 2.35, -3.35);
+        backdropGroup.add(rose);
+      }
+    }
+
+    animListsRef.current.bgTwinklers = bgTwinklers;
+    animListsRef.current.bgLanterns = bgLanterns;
   }, [backdropId, level]);
 
-  // === 3. CẬP NHẬT RIÊNG potGroup (KHÔNG ĐỤNG ĐẾN CÂY HAY ĐỒ) ===
+  // === 3. CẬP NHẬT RIÊNG standGroup & potGroup (KHÔNG ĐỤNG ĐẾN CÂY HAY ĐỒ) ===
+  useEffect(() => {
+    const eng = engineRef.current;
+    if (!eng) return;
+    disposeGroupContents(eng.standGroup);
+    buildLuxuryStand3D(standRef.current, eng.standGroup);
+  }, [
+    stand?.id,
+    stand?.shape,
+    stand?.baseColor,
+    stand?.trimColor,
+    stand?.clothColor,
+    stand?.finish,
+  ]);
+
   useEffect(() => {
     const eng = engineRef.current;
     if (!eng) return;
@@ -1949,6 +2381,7 @@ export default function PeachTree3DScene({
     const decorSwinging = [];
     const animatedButterflies = [];
     const twinklingOrbs = [];
+    const fairyBulbs = [];
 
     for (let i = 0; i < lanternsCount; i++) {
       const anchor = decorAnchors[i % decorAnchors.length] || new THREE.Vector3(0, 1.5, 0);
@@ -2162,24 +2595,256 @@ export default function PeachTree3DScene({
       decorSwinging.push({ pivot: heartPivot, phase: 0.2, amp: 0.12 });
     }
 
+    // DÂY ĐÈN NHÁY VÀNG ẤM (Quấn xoắn quanh tán cây & nhấp nháy ấm áp)
+    if (fairyWarmCount > 0) {
+      const wireMat = new THREE.MeshStandardMaterial({ color: 0x3f2e18, roughness: 0.7 });
+      const layers = fairyWarmCount;
+      for (let layer = 0; layer < layers; layer++) {
+        const strandPts = [];
+        const bulbCount = 18;
+        for (let b = 0; b <= bulbCount; b++) {
+          const u = b / bulbCount;
+          const ang = u * Math.PI * 4.2 + layer * 1.8;
+          const r = 0.56 + Math.sin(u * Math.PI) * (0.62 + layer * 0.14);
+          const y = 0.65 + u * 1.65 + Math.sin(b * 1.7) * 0.05;
+          strandPts.push(new THREE.Vector3(Math.cos(ang) * r, y, Math.sin(ang) * r));
+        }
+        const curve = new THREE.CatmullRomCurve3(strandPts);
+        const wireMesh = new THREE.Mesh(new THREE.TubeGeometry(curve, 52, 0.009, 6, false), wireMat);
+        decorGroup.add(wireMesh);
+
+        for (let b = 0; b < bulbCount; b++) {
+          const pt = curve.getPointAt((b + 0.5) / bulbCount);
+          const bulbMat = new THREE.MeshStandardMaterial({
+            color: 0xfef3c7,
+            emissive: 0xf59e0b,
+            emissiveIntensity: 1.5,
+            roughness: 0.18,
+          });
+          const bulb = new THREE.Mesh(new THREE.SphereGeometry(0.036, 10, 8), bulbMat);
+          bulb.position.copy(pt);
+          const halo = new THREE.Mesh(
+            new THREE.SphereGeometry(0.068, 8, 8),
+            new THREE.MeshBasicMaterial({ color: 0xfde047, transparent: true, opacity: 0.35 })
+          );
+          halo.position.copy(pt);
+          decorGroup.add(bulb, halo);
+          fairyBulbs.push({ mesh: bulb, halo, phase: b * 0.65 + layer * 1.2, speed: 4.5 });
+        }
+      }
+      const warmStringLight = new THREE.PointLight(0xfbbf24, 0.85, 4.2);
+      warmStringLight.position.set(0, 1.5, 0.8);
+      decorGroup.add(warmStringLight);
+    }
+
+    // DÂY ĐÈN NHÁY NGŨ SẮC (Sóng màu rực rỡ chạy dọc cành)
+    if (fairyRainbowCount > 0) {
+      const wireMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.65 });
+      const palette = [0xf43f5e, 0xfacc15, 0x38bdf8, 0x34d399, 0xc084fc];
+      for (let layer = 0; layer < fairyRainbowCount; layer++) {
+        const strandPts = [];
+        const bulbCount = 20;
+        for (let b = 0; b <= bulbCount; b++) {
+          const u = b / bulbCount;
+          const ang = -u * Math.PI * 4.5 + layer * 2.2 + 0.8;
+          const r = 0.64 + Math.sin(u * Math.PI) * (0.68 + layer * 0.15);
+          const y = 0.72 + u * 1.78 + Math.cos(b * 1.9) * 0.05;
+          strandPts.push(new THREE.Vector3(Math.cos(ang) * r, y, Math.sin(ang) * r));
+        }
+        const curve = new THREE.CatmullRomCurve3(strandPts);
+        const wireMesh = new THREE.Mesh(new THREE.TubeGeometry(curve, 56, 0.009, 6, false), wireMat);
+        decorGroup.add(wireMesh);
+
+        for (let b = 0; b < bulbCount; b++) {
+          const pt = curve.getPointAt((b + 0.5) / bulbCount);
+          const col = palette[(b + layer) % palette.length];
+          const bulbMat = new THREE.MeshStandardMaterial({
+            color: col,
+            emissive: col,
+            emissiveIntensity: 1.65,
+            roughness: 0.15,
+          });
+          const bulb = new THREE.Mesh(new THREE.SphereGeometry(0.038, 10, 8), bulbMat);
+          bulb.position.copy(pt);
+          const halo = new THREE.Mesh(
+            new THREE.SphereGeometry(0.072, 8, 8),
+            new THREE.MeshBasicMaterial({ color: col, transparent: true, opacity: 0.34 })
+          );
+          halo.position.copy(pt);
+          decorGroup.add(bulb, halo);
+          fairyBulbs.push({ mesh: bulb, halo, phase: b * 0.42 + layer, speed: 6.2 });
+        }
+      }
+    }
+
+    // RÈM ĐÈN NHÁY NGÔI SAO (Dây thả lấp lánh rủ xuống từ tán cành)
+    if (hasFairyStar) {
+      const starMat = new THREE.MeshStandardMaterial({
+        color: 0xfef08a,
+        emissive: 0xfacc15,
+        emissiveIntensity: 1.7,
+        roughness: 0.18,
+      });
+      for (let i = 0; i < 6; i++) {
+        const anchor = decorAnchors[i % decorAnchors.length] || new THREE.Vector3(0.4, 1.8, 0.2);
+        const dropPivot = new THREE.Group();
+        dropPivot.position.copy(anchor);
+        const len = 0.38 + (i % 3) * 0.12;
+        const wire = new THREE.Mesh(new THREE.CylinderGeometry(0.005, 0.005, len, 6), goldRingMat);
+        wire.position.y = -len / 2;
+        dropPivot.add(wire);
+
+        for (let k = 1; k <= 2; k++) {
+          const bead = new THREE.Mesh(new THREE.SphereGeometry(0.025, 8, 8), starMat);
+          bead.position.y = -(len * k) / 3;
+          dropPivot.add(bead);
+          fairyBulbs.push({ mesh: bead, phase: i * 1.1 + k, speed: 5.2 });
+        }
+        const starGem = new THREE.Mesh(new THREE.OctahedronGeometry(0.068, 0), starMat);
+        starGem.scale.set(1, 1.25, 0.48);
+        starGem.position.y = -len - 0.04;
+        const halo = new THREE.Mesh(
+          new THREE.SphereGeometry(0.11, 8, 8),
+          new THREE.MeshBasicMaterial({ color: 0xfef08a, transparent: true, opacity: 0.28 })
+        );
+        halo.position.y = -len - 0.04;
+        dropPivot.add(starGem, halo);
+        decorGroup.add(dropPivot);
+        decorSwinging.push({ pivot: dropPivot, phase: i * 1.25, amp: 0.11 });
+        fairyBulbs.push({ mesh: starGem, halo, phase: i * 0.9, speed: 4.0 });
+      }
+    }
+
+    // CÁ CHÉP VÀNG TÀI LỘC
+    for (let i = 0; i < peachKoiCount; i++) {
+      const anchor = decorAnchors[(i + 2) % decorAnchors.length] || new THREE.Vector3(-0.3, 1.7, 0.2);
+      const pivot = new THREE.Group();
+      pivot.position.copy(anchor).add(new THREE.Vector3(-0.04, -0.02, 0.04));
+      const cord = new THREE.Mesh(new THREE.CylinderGeometry(0.008, 0.008, 0.16, 6), goldRingMat);
+      cord.position.y = -0.08;
+      const body = new THREE.Mesh(new THREE.ConeGeometry(0.075, 0.26, 12), lanternRedMat);
+      body.rotation.x = Math.PI;
+      body.position.y = -0.24;
+      const fin = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.09, 0.09, 10), goldRingMat);
+      fin.position.y = -0.39;
+      pivot.add(cord, body, fin);
+      decorGroup.add(pivot);
+      decorSwinging.push({ pivot, phase: i * 1.7, amp: 0.14 });
+    }
+
+    // ĐÈN LỒNG THÁP NGỌC LỤC GIÁC
+    for (let i = 0; i < miniPagodaCount; i++) {
+      const anchor = decorAnchors[(i + 5) % decorAnchors.length] || new THREE.Vector3(0.4, 1.6, 0.1);
+      const pivot = new THREE.Group();
+      pivot.position.copy(anchor);
+      const cord = new THREE.Mesh(new THREE.CylinderGeometry(0.008, 0.008, 0.15, 6), goldRingMat);
+      cord.position.y = -0.08;
+      const roof = new THREE.Mesh(new THREE.ConeGeometry(0.14, 0.09, 6), lanternRedMat);
+      roof.position.y = -0.18;
+      const core = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.08, 0.08, 0.16, 6),
+        new THREE.MeshStandardMaterial({ color: 0xfef3c7, emissive: 0xf59e0b, emissiveIntensity: 1.1 })
+      );
+      core.position.y = -0.29;
+      const base = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.08, 0.04, 6), goldRingMat);
+      base.position.y = -0.39;
+      pivot.add(cord, roof, core, base);
+      decorGroup.add(pivot);
+      decorSwinging.push({ pivot, phase: i * 1.5 + 0.4, amp: 0.1 });
+    }
+
+    // Ổ KHÓA TÌNH YÊU VÀNG
+    for (let i = 0; i < loveLockCount; i++) {
+      const anchor = decorAnchors[(i + 3) % decorAnchors.length] || new THREE.Vector3(0.1, 1.4, 0.3);
+      const pivot = new THREE.Group();
+      pivot.position.copy(anchor);
+      const ribbon = new THREE.Mesh(new THREE.CylinderGeometry(0.01, 0.01, 0.16, 6), lanternRedMat);
+      ribbon.position.y = -0.08;
+      const shackle = new THREE.Mesh(new THREE.TorusGeometry(0.06, 0.016, 8, 16, Math.PI), goldRingMat);
+      shackle.position.y = -0.18;
+      const lockBody = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.15, 0.055), goldRingMat);
+      lockBody.position.y = -0.27;
+      const heartGem = new THREE.Mesh(new THREE.OctahedronGeometry(0.04, 0), lanternRedMat);
+      heartGem.position.set(0, -0.27, 0.032);
+      pivot.add(ribbon, shackle, lockBody, heartGem);
+      decorGroup.add(pivot);
+      decorSwinging.push({ pivot, phase: i * 1.9, amp: 0.1 });
+    }
+
+    // TƯỢNG ĐÔI MÈO THẦN TÀI ĐẶT CẠNH CHÂN CHẬU TRÊN ĐÔN GỖ
+    if (hasCoupleCats) {
+      const whiteCatMat = new THREE.MeshPhysicalMaterial({ color: 0xfffbeb, roughness: 0.2, clearcoat: 0.85 });
+      [-0.92, -0.68].forEach((cxPos, idx) => {
+        const cat = new THREE.Group();
+        cat.position.set(cxPos, -0.73, idx === 0 ? 0.62 : 0.78);
+        cat.rotation.y = 0.45;
+        const body = new THREE.Mesh(new THREE.SphereGeometry(0.11, 12, 10), whiteCatMat);
+        body.scale.set(1, 1.15, 0.92);
+        const head = new THREE.Mesh(new THREE.SphereGeometry(0.088, 12, 10), whiteCatMat);
+        head.position.y = 0.15;
+        const collar = new THREE.Mesh(new THREE.TorusGeometry(0.075, 0.018, 6, 16), lanternRedMat);
+        collar.rotation.x = Math.PI / 2;
+        collar.position.y = 0.08;
+        const bell = new THREE.Mesh(new THREE.SphereGeometry(0.025, 8, 8), goldRingMat);
+        bell.position.set(0, 0.07, 0.082);
+        const earL = new THREE.Mesh(new THREE.ConeGeometry(0.028, 0.05, 4), lanternRedMat);
+        earL.position.set(-0.05, 0.23, 0);
+        const earR = new THREE.Mesh(new THREE.ConeGeometry(0.028, 0.05, 4), lanternRedMat);
+        earR.position.set(0.05, 0.23, 0);
+        cat.add(body, head, collar, bell, earL, earR);
+        decorGroup.add(cat);
+      });
+    }
+
+    // ĐÈN ĐÁ SÂN VƯỜN NHẬT ĐẶT BÊN CẠNH CHẬU
+    if (hasStoneLantern) {
+      const stoneMat = new THREE.MeshStandardMaterial({ color: 0xcbd5e1, roughness: 0.78 });
+      const stLantern = new THREE.Group();
+      stLantern.position.set(0.95, -0.73, 0.56);
+      const base = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.15, 0.08, 6), stoneMat);
+      base.position.y = 0.04;
+      const post = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.065, 0.22, 6), stoneMat);
+      post.position.y = 0.18;
+      const firebox = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.095, 0.095, 0.14, 6),
+        new THREE.MeshStandardMaterial({ color: 0xfef08a, emissive: 0xf59e0b, emissiveIntensity: 1.2 })
+      );
+      firebox.position.y = 0.35;
+      const roof = new THREE.Mesh(new THREE.ConeGeometry(0.19, 0.11, 6), stoneMat);
+      roof.position.y = 0.46;
+      const finial = new THREE.Mesh(new THREE.SphereGeometry(0.036, 8, 8), goldRingMat);
+      finial.position.y = 0.53;
+      stLantern.add(base, post, firebox, roof, finial);
+      decorGroup.add(stLantern);
+    }
+
     decorTexturesRef.current = localDecorTex;
     animListsRef.current.decorSwinging = decorSwinging;
     animListsRef.current.animatedButterflies = animatedButterflies;
     animListsRef.current.twinklingOrbs = twinklingOrbs;
+    animListsRef.current.fairyBulbs = fairyBulbs;
   }, [
     level,
     lanternsCount,
     lixiCount,
     firecrackerCount,
     charmCount,
+    fairyWarmCount,
     butterflyCount,
     birdCount,
+    peachKoiCount,
     flowerRingCount,
+    fairyRainbowCount,
     goldBarCount,
+    loveLockCount,
+    miniPagodaCount,
     luckyCoinCount,
+    hasFairyStar,
     hasCrystalHeart,
     hasCoupleTag,
     hasStarlight,
+    hasCoupleCats,
+    hasStoneLantern,
     coupleMonogram,
   ]);
 
@@ -2321,9 +2986,21 @@ export default function PeachTree3DScene({
       if (backdropId === 'tet_night') {
         g.addColorStop(0, '#2e0717');
         g.addColorStop(1, '#120309');
+      } else if (backdropId === 'starry_galaxy') {
+        g.addColorStop(0, '#090d2c');
+        g.addColorStop(1, '#0f172a');
+      } else if (backdropId === 'royal_wedding') {
+        g.addColorStop(0, '#3b0722');
+        g.addColorStop(1, '#230414');
       } else if (backdropId === 'golden_palace') {
         g.addColorStop(0, '#450a0a');
         g.addColorStop(1, '#7c2d12');
+      } else if (backdropId === 'bamboo_courtyard') {
+        g.addColorStop(0, '#d1fae5');
+        g.addColorStop(1, '#fef3c7');
+      } else if (backdropId === 'sunset_river') {
+        g.addColorStop(0, '#fed7aa');
+        g.addColorStop(1, '#ffe4e6');
       } else {
         g.addColorStop(0, '#fff1f2');
         g.addColorStop(1, '#fef3c7');
@@ -2357,8 +3034,16 @@ export default function PeachTree3DScene({
         className={`pointer-events-none absolute inset-4 rounded-full blur-3xl opacity-65 ${
           backdropId === 'tet_night'
             ? 'bg-gradient-to-tr from-amber-500/35 via-rose-500/25 to-purple-500/30'
+            : backdropId === 'starry_galaxy'
+            ? 'bg-gradient-to-tr from-indigo-500/40 via-purple-500/30 to-cyan-400/30'
+            : backdropId === 'royal_wedding'
+            ? 'bg-gradient-to-tr from-rose-500/40 via-pink-500/30 to-amber-400/30'
             : backdropId === 'golden_palace'
             ? 'bg-gradient-to-tr from-yellow-400/45 via-amber-400/35 to-red-500/35'
+            : backdropId === 'bamboo_courtyard'
+            ? 'bg-gradient-to-tr from-emerald-300/45 via-teal-200/40 to-amber-200/35'
+            : backdropId === 'sunset_river'
+            ? 'bg-gradient-to-tr from-orange-400/45 via-rose-300/40 to-amber-200/40'
             : backdropId === 'cherry_mist'
             ? 'bg-gradient-to-tr from-pink-300/50 via-rose-200/45 to-sky-200/35'
             : backdropId === 'lantern_street'

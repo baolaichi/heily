@@ -2,6 +2,7 @@ import { FarmSpriteId, SPRITE_CONFIG, SpriteSpec } from '../config/spriteConfig'
 
 export interface TrimmedSprite {
   canvas: HTMLCanvasElement;
+  shadowCanvas: HTMLCanvasElement;
   width: number;
   height: number;
 }
@@ -55,7 +56,10 @@ function buildTrimmedBitmap(img: HTMLImageElement): TrimmedSprite | null {
     }
 
     if (!found) {
-      return { canvas: temp, width: dw, height: dh };
+      const fallbackShadow = document.createElement('canvas');
+      fallbackShadow.width = dw;
+      fallbackShadow.height = dh;
+      return { canvas: temp, shadowCanvas: fallbackShadow, width: dw, height: dh };
     }
 
     const trimW = Math.max(8, maxX - minX + 1);
@@ -64,10 +68,28 @@ function buildTrimmedBitmap(img: HTMLImageElement): TrimmedSprite | null {
     out.width = trimW;
     out.height = trimH;
     const oCtx = out.getContext('2d');
-    if (!oCtx) return { canvas: temp, width: dw, height: dh };
+    if (!oCtx) {
+      const fallbackShadow = document.createElement('canvas');
+      fallbackShadow.width = dw;
+      fallbackShadow.height = dh;
+      return { canvas: temp, shadowCanvas: fallbackShadow, width: dw, height: dh };
+    }
 
     oCtx.drawImage(temp, minX, minY, trimW, trimH, 0, 0, trimW, trimH);
-    return { canvas: out, width: trimW, height: trimH };
+
+    // Tạo bóng silhouette đúng khít hình dáng thật của sprite để bóng đổ chuẩn theo từng mái/vách tường
+    const shadowCanvas = document.createElement('canvas');
+    shadowCanvas.width = trimW;
+    shadowCanvas.height = trimH;
+    const sCtx = shadowCanvas.getContext('2d');
+    if (sCtx) {
+      sCtx.drawImage(out, 0, 0);
+      sCtx.globalCompositeOperation = 'source-in';
+      sCtx.fillStyle = '#122608';
+      sCtx.fillRect(0, 0, trimW, trimH);
+    }
+
+    return { canvas: out, shadowCanvas, width: trimW, height: trimH };
   } catch {
     return null;
   }
@@ -108,13 +130,31 @@ export function getTrimmedSprite(id: FarmSpriteId): {
   return { bitmap, spec };
 }
 
+function drawGrassTuft(ctx: CanvasRenderingContext2D, x: number, y: number, scale = 1): void {
+  ctx.save();
+  ctx.strokeStyle = '#4e9625';
+  ctx.lineWidth = 1.6 * scale;
+  ctx.lineCap = 'round';
+  ctx.beginPath();
+  ctx.moveTo(x - 3 * scale, y);
+  ctx.lineTo(x - 5 * scale, y - 5 * scale);
+  ctx.moveTo(x, y + 0.5);
+  ctx.lineTo(x + 0.5 * scale, y - 6 * scale);
+  ctx.moveTo(x + 3 * scale, y);
+  ctx.lineTo(x + 5.5 * scale, y - 4.5 * scale);
+  ctx.stroke();
+  ctx.restore();
+}
+
 export function drawSpriteBottomCenter(
   ctx: CanvasRenderingContext2D,
   id: FarmSpriteId,
   worldX: number,
   worldY: number,
   extraScale = 1,
-  withShadow = true
+  withShadow = true,
+  groundLift = 0,
+  flipX = false
 ): boolean {
   const entry = getTrimmedSprite(id);
   if (!entry) return false;
@@ -126,17 +166,67 @@ export function drawSpriteBottomCenter(
 
   const cx = worldX + spec.offsetX;
   const bottomY = worldY + spec.offsetY;
+  const groundBottomY = bottomY + groundLift;
+  const isTree = id === 'cay' || id === 'hoa_dao';
+  const hasBuildingBase =
+    (spec.footprint[0] >= 2 && id !== 'cau') ||
+    id === 'cua_hang' ||
+    id === 'nong_truong' ||
+    id === 'coi_xay' ||
+    id === 'kho_nong';
 
   if (withShadow) {
     ctx.save();
-    ctx.fillStyle = 'rgba(15, 40, 10, 0.22)';
-    ctx.beginPath();
-    ctx.ellipse(cx, bottomY - 2, drawW * 0.34, Math.max(6, drawW * 0.13), 0, 0, Math.PI * 2);
-    ctx.fill();
+    if (hasBuildingBase) {
+      // Bóng silhouette chuẩn hình dáng thật của công trình, đổ chếch sang phải-sau (+10px, -2px) — KHÔNG thò bóng đen dưới chân trước!
+      ctx.globalAlpha = 0.25;
+      if (flipX) {
+        ctx.translate(cx + 10, 0);
+        ctx.scale(-1, 1);
+        ctx.drawImage(bitmap.shadowCanvas, -drawW / 2, bottomY - drawH * 0.94 - 2, drawW, drawH * 0.94);
+      } else {
+        ctx.drawImage(bitmap.shadowCanvas, cx - drawW / 2 + 10, bottomY - drawH * 0.94 - 2, drawW, drawH * 0.94);
+      }
+      ctx.globalAlpha = 1;
+    } else {
+      // Bóng elip dẹt rgba(15, 40, 10, 0.32) đặt chính xác ngay dưới bàn chân / gốc cây
+      const liftFactor = Math.max(0.65, 1 - groundLift / 22);
+      const footY = groundBottomY - Math.min(3, drawH * 0.03);
+      const rx = (isTree ? drawW * 0.28 : drawW * 0.29) * liftFactor;
+      const ry = Math.max(4.5, (isTree ? drawW * 0.11 : drawW * 0.115)) * liftFactor;
+
+      ctx.fillStyle = 'rgba(15, 40, 10, 0.32)';
+      ctx.beginPath();
+      ctx.ellipse(cx, footY, rx, ry, 0, 0, Math.PI * 2);
+      ctx.fill();
+    }
     ctx.restore();
   }
 
-  ctx.drawImage(bitmap.canvas, cx - drawW / 2, bottomY - drawH, drawW, drawH);
+  if (flipX) {
+    ctx.save();
+    ctx.translate(cx, 0);
+    ctx.scale(-1, 1);
+    ctx.drawImage(bitmap.canvas, -drawW / 2, bottomY - drawH, drawW, drawH);
+    ctx.restore();
+  } else {
+    ctx.drawImage(bitmap.canvas, cx - drawW / 2, bottomY - drawH, drawW, drawH);
+  }
+
+  // Cụm cỏ rêu & đá nhỏ mọc ôm ĐÈ LÊN PHÍA TRƯỚC cạnh chân tường -> khóa chặt công trình xuống đất!
+  if (withShadow && hasBuildingBase) {
+    const baseTipY = bottomY - Math.min(5, drawH * 0.025);
+    const sideY = bottomY - Math.min(28, drawH * 0.17);
+    drawGrassTuft(ctx, cx - drawW * 0.3, sideY + 4, 0.95);
+    drawGrassTuft(ctx, cx - drawW * 0.14, baseTipY - 5, 0.9);
+    drawGrassTuft(ctx, cx + 6, baseTipY + 1, 0.9);
+    drawGrassTuft(ctx, cx + drawW * 0.18, baseTipY - 7, 0.9);
+    drawGrassTuft(ctx, cx + drawW * 0.31, sideY + 2, 0.95);
+  } else if (withShadow && isTree) {
+    drawGrassTuft(ctx, cx - 10, groundBottomY - 2, 0.85);
+    drawGrassTuft(ctx, cx + 11, groundBottomY - 1, 0.85);
+  }
+
   return true;
 }
 
