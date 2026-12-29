@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { 
   MessageCircle, Send, Heart, X, Image, Trash2, 
-  Sparkles, CheckCheck, EyeOff, GripHorizontal, Bot, KeyRound, Copy
+  Sparkles, CheckCheck, EyeOff, GripHorizontal, Bot, KeyRound, Copy, Brain, FileText, Printer
 } from 'lucide-react';
 import { useCouple } from '../context/CoupleContext';
 import { 
@@ -11,11 +11,24 @@ import {
 } from '../utils/cloudSync';
 import {
   AI_CHAT_GAME_ID,
+  AI_PROFILE_GAME_ID,
   askDeepSeekAssistant,
+  generateExamFromAi,
+  getAiProfile,
   getStoredDeepSeekKey,
+  isExamGenerationIntent,
+  pullAiProfile,
   pullSyncedDeepSeekKey,
+  recordWebHabit,
+  saveAiProfile,
   saveStoredDeepSeekKey,
 } from '../utils/deepseekAi';
+import {
+  exportExamToDocx,
+  exportExamToPdf,
+  formatExamForChatDisplay,
+  parseExamPayload,
+} from '../utils/examExporter';
 import { notifyNewMessage } from '../utils/notificationService';
 import { useFloatingWidget } from '../hooks/useFloatingWidget';
 
@@ -23,10 +36,12 @@ const LAST_READ_KEY = 'bimatdoita_chat_last_read';
 const AI_CHAT_LOCAL_KEY = 'bimatdoita_ai_chat_v1';
 
 const AI_QUICK_PROMPTS = [
-  { label: '💡 Hẹn hò', text: 'Gợi ý 3 ý tưởng hẹn hò cuối tuần thật vui và tiết kiệm cho hai đứa nhé!' },
+  { label: '🛍️ Mua sắm', text: 'Dựa vào hồ sơ & sở thích 2 đứa mình, gợi ý 3 món đồ hoặc quà tặng hợp gu để mua sắp tới nhé!' },
+  { label: '📍 Địa điểm', text: 'Gợi ý 3 địa điểm đi chơi, ăn uống hoặc cà phê đẹp ngay tại khu vực của hai đứa mình tuần này!' },
+  { label: '👗 Phối đồ', text: 'Gợi ý 2 set phối đồ đôi hợp phong cách của hai đứa mình để đi chơi cuối tuần này!' },
+  { label: '📅 Lịch & Kỷ niệm', text: 'Kiểm tra ngày kỷ niệm, lịch trình và các sự kiện sắp tới của hai đứa mình để nhắc nhở nhé!' },
   { label: '👩‍🏫 Soạn đề', text: 'Tạo giúp em 3 câu đố vui Toán & Tiếng Việt tiểu học thú vị cho học sinh!' },
   { label: '🌾 Mẹo Farm', text: 'Xem tình hình Nông Trại hiện tại, mình nên trồng gì và giữ hay bán để tránh lỗ?' },
-  { label: '💌 Viết lời chúc', text: 'Viết giúp mình một tin nhắn ngọt ngào, hóm hỉnh gửi cho người yêu lúc này!' },
 ];
 
 function formatInlineAiText(line) {
@@ -110,8 +125,15 @@ export default function CoupleChat() {
   const [isAiThinking, setIsAiThinking] = useState(false);
   const [aiError, setAiError] = useState('');
   const [showKeyBox, setShowKeyBox] = useState(false);
+  const [showProfileBox, setShowProfileBox] = useState(false);
+  const [aiProfile, setAiProfile] = useState(() => getAiProfile());
   const [apiKeyDraft, setApiKeyDraft] = useState(() => getStoredDeepSeekKey());
   const [copiedAiId, setCopiedAiId] = useState('');
+  const [savedNoteId, setSavedNoteId] = useState('');
+  const [examMode, setExamMode] = useState(false);
+  const [includeExamAnswers, setIncludeExamAnswers] = useState(true);
+  const [streamingAiText, setStreamingAiText] = useState('');
+  const [streamingIsExam, setStreamingIsExam] = useState(false);
 
   const messagesEndRef = useRef(null);
   const aiEndRef = useRef(null);
@@ -251,13 +273,16 @@ export default function CoupleChat() {
     }
   }, [isOpen, messages.length, aiMessages.length, chatTab]);
 
-  // Đồng bộ lịch sử Trợ Lý AI & API key giữa 2 máy qua Firebase
+  // Đồng bộ lịch sử Trợ Lý AI, Hồ Sơ Cá Nhân & API key giữa 2 máy qua Firebase
   useEffect(() => {
     pullSyncedDeepSeekKey().then((k) => {
       if (k) setApiKeyDraft(k);
     });
+    pullAiProfile().then((p) => {
+      if (p) setAiProfile(p);
+    });
     syncPullGameState(AI_CHAT_GAME_ID).then((res) => {
-      if (res && Array.isArray(res.messages)) {
+      if (res && Array.isArray(res.messages) && res.messages.length > 0) {
         setAiMessages(res.messages);
         try {
           localStorage.setItem(AI_CHAT_LOCAL_KEY, JSON.stringify(res.messages));
@@ -272,8 +297,15 @@ export default function CoupleChat() {
         } catch {}
       }
     });
+    const unsubProfile = subscribeToGame(AI_PROFILE_GAME_ID, (remote) => {
+      if (remote && typeof remote === 'object') {
+        const merged = saveAiProfile(remote, false);
+        setAiProfile(merged);
+      }
+    });
     return () => {
       if (typeof unsubAi === 'function') unsubAi();
+      if (typeof unsubProfile === 'function') unsubProfile();
     };
   }, []);
 
@@ -316,10 +348,10 @@ export default function CoupleChat() {
     if (aiFileInputRef.current) aiFileInputRef.current.value = '';
   };
 
-  const handleAskAi = async (customText) => {
+  const handleAskAi = async (customText, forceExam = false) => {
     const fromQuickPrompt = typeof customText === 'string';
     const text = (fromQuickPrompt ? customText : aiInput).trim();
-    const imageFile = fromQuickPrompt ? null : aiSelectedImage;
+    const imageFile = aiSelectedImage;
     if ((!text && !imageFile) || isAiThinking) return;
 
     setIsAiThinking(true);
@@ -333,36 +365,62 @@ export default function CoupleChat() {
 
     let mediaUrl = '';
     if (imageFile) {
-      mediaUrl = await compressImageToBase64(imageFile, 720, 0.62);
+      mediaUrl = await compressImageToBase64(imageFile, 720, 0.58);
       clearAiImage();
     }
 
+    const wantsExam = forceExam || examMode || isExamGenerationIntent(text, Boolean(mediaUrl));
+    setStreamingAiText('');
+    setStreamingIsExam(wantsExam);
     const userEntry = {
       id: `ai_u_${Date.now()}`,
       role: 'user',
       senderRole: userRole,
       senderName: currentName,
-      text: text || (mediaUrl ? 'Xem giúp mình bức ảnh này nhé!' : ''),
+      text:
+        text ||
+        (wantsExam && mediaUrl
+          ? 'Đọc đề trong ảnh này, giữ nguyên dạng bài và thay số liệu mới để tạo đề chuẩn!'
+          : mediaUrl
+            ? 'Xem giúp mình bức ảnh này nhé!'
+            : ''),
       mediaUrl: mediaUrl || '',
       timestamp: Date.now(),
     };
     const nextWithUser = [...aiMessages, userEntry];
-    await persistAiThread(nextWithUser);
+    const updatedProfile = recordWebHabit({ type: 'prompt', text: userEntry.text });
+    setAiProfile(updatedProfile);
+    persistAiThread(nextWithUser);
 
     try {
-      const reply = await askDeepSeekAssistant({
-        history: nextWithUser,
-        coupleData,
-        userRole,
-      });
+      let botText = '';
+      let examData = null;
+      if (wantsExam) {
+        const rawExamReply = await generateExamFromAi({
+          promptText: userEntry.text,
+          imageDataUrl: mediaUrl,
+          onChunk: (partial) => setStreamingAiText(partial),
+        });
+        examData = parseExamPayload(rawExamReply);
+        botText = examData ? formatExamForChatDisplay(examData) : rawExamReply;
+      } else {
+        botText = await askDeepSeekAssistant({
+          history: nextWithUser,
+          coupleData,
+          userRole,
+          profile: updatedProfile,
+          onChunk: (partial) => setStreamingAiText(partial),
+        });
+      }
       const botEntry = {
         id: `ai_b_${Date.now()}`,
         role: 'assistant',
         senderName: 'Trợ Lý AI',
-        text: reply,
+        text: botText,
+        examData: examData || undefined,
         timestamp: Date.now(),
       };
-      await persistAiThread([...nextWithUser, botEntry]);
+      persistAiThread([...nextWithUser, botEntry]);
     } catch (err) {
       if (err?.code === 'NO_API_KEY' || err?.message === 'NO_API_KEY') {
         setAiError('Chưa có DeepSeek API Key. Bấm 🔑 ở trên để nhập key dùng chung cho cả 2 máy!');
@@ -372,6 +430,8 @@ export default function CoupleChat() {
       }
     } finally {
       setIsAiThinking(false);
+      setStreamingAiText('');
+      setStreamingIsExam(false);
     }
   };
 
@@ -381,6 +441,31 @@ export default function CoupleChat() {
     setApiKeyDraft(cleaned);
     setAiError('');
     setShowKeyBox(false);
+  };
+
+  const handleSaveProfileField = async (e) => {
+    e.preventDefault();
+    const saved = await saveAiProfile(aiProfile, true);
+    setAiProfile(saved);
+    setShowProfileBox(false);
+  };
+
+  const handleRememberAiReply = async (msgId, rawText) => {
+    const snippet = String(rawText || '').replace(/\s+/g, ' ').trim().slice(0, 140);
+    if (!snippet) return;
+    const prevNotes = Array.isArray(aiProfile.learnedNotes) ? aiProfile.learnedNotes : [];
+    const nextNotes = [snippet, ...prevNotes.filter((n) => n !== snippet)].slice(0, 12);
+    const saved = await saveAiProfile({ ...aiProfile, learnedNotes: nextNotes }, true);
+    setAiProfile(saved);
+    setSavedNoteId(msgId);
+    setTimeout(() => setSavedNoteId(''), 1500);
+  };
+
+  const handleRemoveLearnedNote = async (idx) => {
+    const prevNotes = Array.isArray(aiProfile.learnedNotes) ? aiProfile.learnedNotes : [];
+    const nextNotes = prevNotes.filter((_, i) => i !== idx);
+    const saved = await saveAiProfile({ ...aiProfile, learnedNotes: nextNotes }, true);
+    setAiProfile(saved);
   };
 
   const handleForwardAiToCouple = async (text) => {
@@ -616,9 +701,27 @@ export default function CoupleChat() {
                     <>
                       <button
                         type="button"
-                        onClick={() => setShowKeyBox((v) => !v)}
+                        onClick={() => {
+                          setShowProfileBox((v) => !v);
+                          setShowKeyBox(false);
+                        }}
+                        title="Hồ sơ cá nhân & thói quen AI đã học"
+                        className={`w-7 h-7 rounded-full flex items-center justify-center transition text-white cursor-pointer ${
+                          showProfileBox ? 'bg-white/40' : 'bg-white/20 hover:bg-white/35'
+                        }`}
+                      >
+                        <Brain className="w-3.5 h-3.5" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setShowKeyBox((v) => !v);
+                          setShowProfileBox(false);
+                        }}
                         title="Cài đặt DeepSeek API Key"
-                        className="w-7 h-7 rounded-full bg-white/20 hover:bg-white/35 flex items-center justify-center transition text-white cursor-pointer"
+                        className={`w-7 h-7 rounded-full flex items-center justify-center transition text-white cursor-pointer ${
+                          showKeyBox ? 'bg-white/40' : 'bg-white/20 hover:bg-white/35'
+                        }`}
                       >
                         <KeyRound className="w-3.5 h-3.5" />
                       </button>
@@ -687,6 +790,96 @@ export default function CoupleChat() {
 
             {chatTab === 'ai' ? (
               <>
+                {showProfileBox && (
+                  <form
+                    onSubmit={handleSaveProfileField}
+                    className="p-2.5 bg-indigo-50/95 border-b border-indigo-200 space-y-1.5 shrink-0 max-h-60 overflow-y-auto text-[11px]"
+                  >
+                    <div className="flex items-center justify-between">
+                      <span className="font-bold text-indigo-900">🧠 Hồ Sơ & Thói Quen Đôi Ta</span>
+                      <button
+                        type="button"
+                        onClick={() => setShowProfileBox(false)}
+                        className="text-indigo-500 hover:text-indigo-800 cursor-pointer"
+                      >
+                        <X className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                    <input
+                      type="text"
+                      value={aiProfile.location || ''}
+                      onChange={(e) => setAiProfile((p) => ({ ...p, location: e.target.value }))}
+                      placeholder="Thành phố / Khu vực sinh sống (VD: Quận 1, TP.HCM)"
+                      className="w-full px-2 py-1 rounded-lg border border-indigo-200 bg-white focus:outline-none focus:border-indigo-500"
+                    />
+                    <div className="grid grid-cols-2 gap-1.5">
+                      <input
+                        type="text"
+                        value={aiProfile.boyBio || ''}
+                        onChange={(e) => setAiProfile((p) => ({ ...p, boyBio: e.target.value }))}
+                        placeholder="Về Anh (nghề, gu...)"
+                        className="w-full px-2 py-1 rounded-lg border border-indigo-200 bg-white focus:outline-none focus:border-indigo-500"
+                      />
+                      <input
+                        type="text"
+                        value={aiProfile.girlBio || ''}
+                        onChange={(e) => setAiProfile((p) => ({ ...p, girlBio: e.target.value }))}
+                        placeholder="Về Em (nghề, gu...)"
+                        className="w-full px-2 py-1 rounded-lg border border-indigo-200 bg-white focus:outline-none focus:border-indigo-500"
+                      />
+                    </div>
+                    <input
+                      type="text"
+                      value={aiProfile.styleNotes || ''}
+                      onChange={(e) => setAiProfile((p) => ({ ...p, styleNotes: e.target.value }))}
+                      placeholder="Gu ăn mặc / phối đồ (VD: tối giản, pastel, áo dài...)"
+                      className="w-full px-2 py-1 rounded-lg border border-indigo-200 bg-white focus:outline-none focus:border-indigo-500"
+                    />
+                    <input
+                      type="text"
+                      value={aiProfile.scheduleNotes || ''}
+                      onChange={(e) => setAiProfile((p) => ({ ...p, scheduleNotes: e.target.value }))}
+                      placeholder="Lịch rảnh / thói quen (VD: rảnh tối T7, CN...)"
+                      className="w-full px-2 py-1 rounded-lg border border-indigo-200 bg-white focus:outline-none focus:border-indigo-500"
+                    />
+                    <div className="text-[10px] text-indigo-700 bg-white/80 rounded-lg px-2 py-1 border border-indigo-100">
+                      <span>🤖 Tự học: </span>
+                      {Object.keys(aiProfile.tabVisits || {}).length > 0
+                        ? Object.entries(aiProfile.tabVisits)
+                            .sort((a, b) => b[1] - a[1])
+                            .slice(0, 3)
+                            .map(([k, v]) => `${k}(${v})`)
+                            .join(', ')
+                        : 'Chưa có dữ liệu tab'}
+                    </div>
+                    {Array.isArray(aiProfile.learnedNotes) && aiProfile.learnedNotes.length > 0 && (
+                      <div className="flex flex-wrap gap-1">
+                        {aiProfile.learnedNotes.map((note, idx) => (
+                          <span
+                            key={idx}
+                            className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md bg-white border border-indigo-200 text-[10px] text-indigo-800 max-w-full"
+                          >
+                            <span className="truncate max-w-[180px]">{note}</span>
+                            <button
+                              type="button"
+                              onClick={() => handleRemoveLearnedNote(idx)}
+                              className="text-rose-500 hover:text-rose-700 font-bold cursor-pointer"
+                              title="Xóa ghi nhớ"
+                            >
+                              ×
+                            </button>
+                          </span>
+                        ))}
+                      </div>
+                    )}
+                    <button
+                      type="submit"
+                      className="w-full py-1 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white font-bold cursor-pointer"
+                    >
+                      Lưu Hồ Sơ (Đồng Bộ 2 Máy)
+                    </button>
+                  </form>
+                )}
                 {showKeyBox && (
                   <form
                     onSubmit={handleSaveAiKey}
@@ -753,13 +946,53 @@ export default function CoupleChat() {
                             <AiFormattedText text={m.text} />
                           </div>
                           {!isUser && (
-                            <div className="flex items-center gap-1.5 mt-1 px-1">
+                            <div className="flex flex-wrap items-center gap-1.5 mt-1 px-1">
+                              <button
+                                type="button"
+                                onClick={() => exportExamToDocx(m.examData || m.text, { includeAnswers: includeExamAnswers })}
+                                className="px-2 py-0.5 rounded-lg bg-blue-100 hover:bg-blue-200 text-blue-800 text-[10px] font-bold flex items-center gap-0.5 cursor-pointer"
+                                title="Tải file Word (.docx) chuẩn A4"
+                              >
+                                <FileText className="w-2.5 h-2.5" />
+                                <span>Word (.docx)</span>
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => exportExamToPdf(m.examData || m.text, { includeAnswers: includeExamAnswers })}
+                                className="px-2 py-0.5 rounded-lg bg-amber-100 hover:bg-amber-200 text-amber-800 text-[10px] font-bold flex items-center gap-0.5 cursor-pointer"
+                                title="Xuất PDF / In khổ A4"
+                              >
+                                <Printer className="w-2.5 h-2.5" />
+                                <span>PDF (A4)</span>
+                              </button>
+                              {m.examData && (
+                                <button
+                                  type="button"
+                                  onClick={() => setIncludeExamAnswers((v) => !v)}
+                                  className={`px-1.5 py-0.5 rounded-lg text-[10px] font-bold cursor-pointer border ${
+                                    includeExamAnswers
+                                      ? 'bg-emerald-50 border-emerald-300 text-emerald-700'
+                                      : 'bg-slate-50 border-slate-200 text-slate-500'
+                                  }`}
+                                  title="Bật/tắt trang đáp án khi xuất file"
+                                >
+                                  {includeExamAnswers ? '✓ Kèm đáp án' : 'Chỉ đề thi'}
+                                </button>
+                              )}
                               <button
                                 type="button"
                                 onClick={() => handleForwardAiToCouple(m.text)}
                                 className="px-2 py-0.5 rounded-lg bg-rose-100 hover:bg-rose-200 text-rose-700 text-[10px] font-bold cursor-pointer"
                               >
-                                📤 Gửi qua Chat Đôi
+                                📤 Chat Đôi
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => handleRememberAiReply(m.id, m.text)}
+                                className="px-2 py-0.5 rounded-lg bg-indigo-100 hover:bg-indigo-200 text-indigo-700 text-[10px] font-bold cursor-pointer"
+                                title="Lưu vào trí nhớ Trợ Lý"
+                              >
+                                {savedNoteId === m.id ? '✅ Đã nhớ' : '🧠 Nhớ'}
                               </button>
                               <button
                                 type="button"
@@ -780,9 +1013,22 @@ export default function CoupleChat() {
                     })
                   )}
                   {isAiThinking && (
-                    <div className="text-xs text-indigo-600 font-semibold flex items-center gap-1.5 px-1 animate-pulse">
-                      <Bot className="w-3.5 h-3.5" />
-                      <span>Trợ Lý đang suy nghĩ...</span>
+                    <div className="flex flex-col items-start">
+                      <span className="text-[10px] font-semibold text-indigo-600 px-1 mb-0.5 flex items-center gap-1">
+                        <Bot className="w-3 h-3 animate-pulse" />
+                        <span>
+                          {streamingIsExam
+                            ? `⚡ Đang soạn đề chuẩn${streamingAiText ? ` (${streamingAiText.length} ký tự)...` : '...'}`
+                            : streamingAiText
+                              ? '⚡ Đang trả lời...'
+                              : 'Trợ Lý đang suy nghĩ...'}
+                        </span>
+                      </span>
+                      {!streamingIsExam && streamingAiText ? (
+                        <div className="max-w-[86%] p-2.5 rounded-2xl text-xs sm:text-[13px] shadow-xs bg-white border border-indigo-100 text-slate-800 rounded-bl-none">
+                          <AiFormattedText text={streamingAiText} />
+                        </div>
+                      ) : null}
                     </div>
                   )}
                   {aiError && (
@@ -793,8 +1039,21 @@ export default function CoupleChat() {
                   <div ref={aiEndRef} />
                 </div>
 
-                {/* Gợi ý hỏi nhanh 1 chạm */}
+                {/* Gợi ý hỏi nhanh 1 chạm + Chế độ Tạo Đề */}
                 <div className="px-2.5 py-1.5 bg-indigo-50/70 border-t border-indigo-100 flex items-center gap-1.5 overflow-x-auto no-scrollbar shrink-0">
+                  <button
+                    type="button"
+                    disabled={isAiThinking}
+                    onClick={() => setExamMode((v) => !v)}
+                    className={`shrink-0 px-2.5 py-1 rounded-full border text-[10.5px] font-bold cursor-pointer transition ${
+                      examMode
+                        ? 'bg-amber-500 border-amber-600 text-white shadow-xs'
+                        : 'bg-white hover:bg-amber-50 border-amber-300 text-amber-800'
+                    }`}
+                    title="Bật để mọi tin nhắn/ảnh gửi lên tự động xuất thành đề chuẩn Word & PDF"
+                  >
+                    {examMode ? '📝 Đang bật: Tạo Đề' : '📝 Chế độ Tạo Đề'}
+                  </button>
                   {AI_QUICK_PROMPTS.map((q) => (
                     <button
                       key={q.label}
@@ -809,16 +1068,32 @@ export default function CoupleChat() {
                 </div>
 
                 {aiImagePreview && (
-                  <div className="px-2.5 py-1.5 bg-indigo-50 border-t border-indigo-100 flex items-center justify-between shrink-0">
+                  <div className="px-2.5 py-1.5 bg-indigo-50 border-t border-indigo-100 flex items-center justify-between gap-2 shrink-0">
                     <div className="flex items-center gap-2 min-w-0">
                       <img
                         src={aiImagePreview}
                         alt="preview"
-                        className="w-11 h-11 object-cover rounded-lg border border-indigo-200"
+                        className="w-11 h-11 object-cover rounded-lg border border-indigo-200 shrink-0"
                       />
-                      <span className="text-[11px] text-indigo-800 font-medium truncate">
-                        Ảnh sẽ gửi cho AI đọc
-                      </span>
+                      <div className="min-w-0 flex flex-col gap-0.5">
+                        <span className="text-[11px] text-indigo-800 font-medium truncate">
+                          Ảnh sẽ gửi cho AI đọc
+                        </span>
+                        <button
+                          type="button"
+                          disabled={isAiThinking}
+                          onClick={() =>
+                            handleAskAi(
+                              aiInput.trim() ||
+                                'Đọc kỹ đề trong ảnh này, giữ nguyên dạng bài và cấu trúc nhưng thay toàn bộ số liệu mới để tạo thành 1 đề chuẩn kèm đáp án chi tiết!',
+                              true
+                            )
+                          }
+                          className="self-start px-2 py-0.5 rounded-md bg-amber-500 hover:bg-amber-600 text-white text-[10px] font-bold cursor-pointer disabled:opacity-50"
+                        >
+                          📝 Tạo đề mới từ ảnh này (thay số)
+                        </button>
+                      </div>
                     </div>
                     <button
                       type="button"

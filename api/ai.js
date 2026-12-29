@@ -17,16 +17,16 @@ export default async function handler(req, res) {
       return res.status(400).json({ error: 'Thiếu nội dung hội thoại.' });
     }
 
-    const hasImage = messages.some(
-      (m) =>
-        Array.isArray(m?.content) &&
-        m.content.some((part) => part?.type === 'image_url' || part?.type === 'file')
+    const hasImages = messages.some(
+      (m) => Array.isArray(m?.content) && m.content.some((part) => part?.type === 'image_url')
     );
-    const model = hasImage
-      ? 'deepseek-flash'
-      : body.model === 'deepseek-flash'
-        ? 'deepseek-flash'
-        : 'deepseek-chat';
+    const model = hasImages || body.model === 'deepseek-flash' ? 'deepseek-flash' : 'deepseek-chat';
+
+    const temperature =
+      typeof body.temperature === 'number' ? Math.min(1.2, Math.max(0, body.temperature)) : 0.72;
+    const maxTokens =
+      typeof body.max_tokens === 'number' ? Math.min(4000, Math.max(256, Math.round(body.max_tokens))) : 1200;
+    const wantStream = Boolean(body.stream);
 
     const upstream = await fetch('https://api.deepseek.com/chat/completions', {
       method: 'POST',
@@ -37,19 +37,39 @@ export default async function handler(req, res) {
       body: JSON.stringify({
         model,
         messages,
-        temperature: 0.72,
-        max_tokens: hasImage ? 1400 : 900,
+        temperature,
+        max_tokens: maxTokens,
+        stream: wantStream,
       }),
     });
 
-    const data = await upstream.json().catch(() => ({}));
     if (!upstream.ok) {
+      const data = await upstream.json().catch(() => ({}));
       return res.status(upstream.status).json({
         error: data?.error?.message || `DeepSeek lỗi HTTP ${upstream.status}`,
       });
     }
 
-    const reply = data?.choices?.[0]?.message?.content?.trim();
+    if (wantStream && upstream.body) {
+      res.setHeader('Content-Type', 'text/event-stream; charset=utf-8');
+      res.setHeader('Cache-Control', 'no-cache, no-transform');
+      res.setHeader('Connection', 'keep-alive');
+      const reader = upstream.body.getReader();
+      try {
+        while (true) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          res.write(Buffer.from(value));
+        }
+      } finally {
+        reader.releaseLock();
+      }
+      return res.end();
+    }
+
+    const data = await upstream.json().catch(() => ({}));
+    const msg = data?.choices?.[0]?.message;
+    const reply = (msg?.content || msg?.reasoning_content || '').trim();
     if (!reply) {
       return res.status(502).json({ error: 'AI không trả về nội dung.' });
     }

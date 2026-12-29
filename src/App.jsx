@@ -15,6 +15,7 @@ import SettingsModal from './components/SettingsModal';
 import LockScreen from './components/LockScreen';
 import CoupleChat from './components/CoupleChat';
 import CosmicMultiverse from './components/CosmicMultiverse';
+import { recordWebHabit } from './utils/deepseekAi';
 
 function MainApp() {
   const [activeTab, setActiveTab] = useState(() => {
@@ -53,6 +54,11 @@ function MainApp() {
     if (typeof document === 'undefined') return;
     document.title = isAuthenticated ? 'Bí Mật Đôi Ta • Tết Sum Vầy 🌸🧧' : 'Đăng nhập';
   }, [isAuthenticated]);
+
+  useEffect(() => {
+    if (!isAuthenticated || !activeTab) return;
+    recordWebHabit({ type: 'tab', tabId: activeTab });
+  }, [activeTab, isAuthenticated]);
 
   const handleLockPage = () => {
     localStorage.removeItem('heily_authenticated');
