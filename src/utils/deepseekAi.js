@@ -471,48 +471,83 @@ async function callDeepSeekPayload({
   }
 }
 
-export function isExamGenerationIntent(text = '', hasImage = false) {
+export function isExamGenerationIntent(text = '', hasImage = false, hasExamInHistory = false) {
   const lower = String(text || '').toLowerCase();
   if (hasImage && /\b(đề|bài|câu)\b/i.test(lower)) return true;
+  if (hasExamInHistory && /(tạo lại|làm lại|viết lại|sửa đề|sửa lại|đổi số|thay số|chưa đúng|sai rồi|chưa chuẩn)/i.test(lower)) {
+    return true;
+  }
   if (!lower) return false;
-  return /(tạo đề|ra đề|soạn đề|viết đề|làm đề|đề kiểm tra|đề thi|thay số|giống đề|xuất file|xuất pdf|xuất word|tạo 1 đề|tạo một đề)/i.test(
+  return /(tạo đề|tạo lại đề|ra đề|soạn đề|viết đề|làm đề|đề kiểm tra|đề thi|thay số|giống đề|xuất file|xuất pdf|xuất word|tạo 1 đề|tạo một đề)/i.test(
     lower
   );
 }
 
-export async function generateExamFromAi({ promptText, imageDataUrl, onChunk }) {
-  const hasImage = Boolean(imageDataUrl);
+export async function generateExamFromAi({ promptText, imageDataUrl, history = [], onChunk }) {
+  // Nếu lần nhắn này không kèm ảnh mới (VD: "tạo lại đề", "sửa câu 2"), tự tìm ảnh đề gần nhất trong lịch sử
+  let activeImage = imageDataUrl || '';
+  if (!activeImage && Array.isArray(history)) {
+    for (let i = history.length - 1; i >= 0; i--) {
+      if (history[i]?.mediaUrl) {
+        activeImage = history[i].mediaUrl;
+        break;
+      }
+    }
+  }
+  const hasImage = Boolean(activeImage);
+
   const sysPrompt = [
-    'Bạn là giáo viên giỏi ra đề kiểm tra chuẩn tại Việt Nam.',
+    'Bạn là giáo viên Toán & Tiểu học/THCS giỏi, cực kỳ cẩn thận và chính xác tại Việt Nam.',
     hasImage
-      ? 'Đọc đề trong ảnh, giữ nguyên dạng bài, số câu và cấu trúc, NHƯNG THAY TOÀN BỘ SỐ LIỆU mới hợp lý sao cho tính ra kết quả đẹp.'
-      : 'Tạo 1 đề kiểm tra hoàn chỉnh đúng yêu cầu, số liệu tính chính xác.',
-    'Trả lời DUY NHẤT 1 khối <EXAM_JSON>{...}</EXAM_JSON> dạng JSON gọn (ít xuống dòng thừa để nhanh, dùng × ÷ ² ³ √ °). Lời giải explanation viết ngắn gọn, súc tích.',
-    'Schema: {"schoolLine":"TRƯỜNG ........................","examHeader":"ĐỀ KIỂM TRA ...","subject":"Môn: ...","grade":"Lớp ...","duration":"Thời gian: 40 phút","note":"","sections":[{"heading":"PHẦN I. TRẮC NGHIỆM","instructions":"...","questions":[{"number":"Câu 1","prompt":"...","points":"0,5đ","options":["A. ...","B. ...","C. ...","D. ..."],"workspaceLines":0,"answer":"B","explanation":"Ngắn gọn"}]}]}',
+      ? [
+          'QUY TRÌNH BẮT BUỘC KHI ĐỌC ẢNH ĐỀ:',
+          '1. Đọc kỹ TỪNG CÂU trong ảnh từ trên xuống dưới (Phần I Trắc nghiệm, Phần II Tự luận, tên trường/lớp/môn/thời gian).',
+          '2. Giữ ĐÚNG 100% số lượng câu, thứ tự câu, dạng toán và mức độ của từng câu trong ảnh (KHÔNG tự ý bịa sang dạng bài khác hoặc bỏ câu).',
+          '3. Nếu người dùng yêu cầu "thay số / tạo đề giống" thì giữ nguyên cấu trúc & dạng bài từng câu nhưng thay bằng bộ số liệu mới hợp lý, phép tính ra kết quả chẵn/đẹp; nếu người dùng chỉ bảo "viết lại đề này" thì chép chuẩn xác từng câu từ ảnh.',
+        ].join('\n')
+      : 'Tạo 1 đề kiểm tra hoàn chỉnh đúng theo yêu cầu của người dùng, bám sát chương trình Việt Nam, số liệu tính toán chính xác 100%.',
+    'QUY TẮC ĐỊNH DẠNG (CỰC KỲ QUAN TRỌNG):',
+    '- TUYỆT ĐỐI KHÔNG dùng LaTeX ($...$, \\frac, \\times, \\div, \\text). Dùng ký tự Unicode thuần: phân số viết 3/4, phép tính dùng × ÷ + - =, mũ dùng ² ³, căn dùng √, góc dùng °, đơn vị cm², dm³, m².',
+    '- Trả lời DUY NHẤT 1 khối <EXAM_JSON>{...}</EXAM_JSON> chứa JSON hợp lệ (không thêm chữ thừa ngoài thẻ, không viết comment trong JSON).',
+    '- Tự tính nhẩm kiểm tra lại từng đáp án A, B, C, D và đáp án Tự luận để khớp chính xác 100% với số liệu mới.',
+    '- Hỗ trợ bố cục chuẩn đề Tiểu học: nếu 1 bài có nhiều phép tính ngang (Đặt tính rồi tính, Tính, > < = ?, Điền số vào ô trống □), dùng "gridItems": ["2 + 4", ...], "gridCols": 5 (hoặc 2, 3) và ký tự "□" cho ô trống.',
+    '- Nếu đề có bài đếm hình viết phép tính (VD: nhóm ngôi sao "và" nhóm ngôi sao -> viết phép tính vào 5 ô trống), thêm "visual": {"type":"counting_groups","leftCount":4,"rightCount":1,"symbol":"☆","connector":"và","answerBoxes":5} với số lượng mới.',
+    '- Nếu đề có bài đếm hình tam giác/hình vuông, thêm "visual": {"type":"triangle_count","variant":"apex_split_2"|"apex_split_1"|"center_split"|"grid_squares","caption":"Có .... hình tam giác."}. (Lưu ý: apex_split_2 = 6 hình tam giác, apex_split_1 = 3 hình tam giác, center_split = 4 hình tam giác, grid_squares = 5 hình vuông).',
+    'Schema: {"schoolLine":"TRƯỜNG ...","examHeader":"ĐỀ KIỂM TRA ...","subject":"Môn: ...","grade":"Lớp ...","duration":"Thời gian: ... phút","note":"","sections":[{"heading":"I. TRẮC NGHIỆM","instructions":"...","questions":[{"number":"Câu 1","prompt":"...","points":"0,5đ","gridItems":[],"gridCols":0,"visual":null,"options":["A. ...","B. ...","C. ...","D. ..."],"workspaceLines":0,"answer":"B. ...","explanation":"Ngắn gọn, chính xác"}]}]}',
   ].join('\n');
 
   const userText =
     String(promptText || '').trim() ||
     (hasImage
-      ? 'Đọc đề trong ảnh, giữ nguyên cấu trúc & dạng bài nhưng thay toàn bộ số liệu mới để tạo đề chuẩn kèm đáp án.'
+      ? 'Đọc kỹ đề trong ảnh, giữ nguyên đúng cấu trúc & dạng bài từng câu nhưng thay toàn bộ số liệu mới hợp lý để tạo đề chuẩn kèm đáp án.'
       : 'Tạo 1 đề kiểm tra Toán Tiểu học chuẩn kèm đáp án.');
+
+  // Giữ tối đa 2 tin gần nhất trước tin hiện tại để AI hiểu yêu cầu sửa/tạo lại
+  const priorTurns = (Array.isArray(history) ? history : [])
+    .slice(0, -1)
+    .filter((m) => (m?.text || m?.examData) && (m.role === 'user' || m.role === 'assistant'))
+    .slice(-2)
+    .map((m) => ({
+      role: m.role,
+      content: String(m.text || '').slice(0, 1200),
+    }));
 
   const userMessage = hasImage
     ? {
         role: 'user',
         content: [
           { type: 'text', text: userText },
-          { type: 'image_url', image_url: { url: imageDataUrl } },
+          { type: 'image_url', image_url: { url: activeImage } },
         ],
       }
     : { role: 'user', content: userText };
 
   return callDeepSeekPayload({
     targetModel: hasImage ? 'deepseek-flash' : 'deepseek-chat',
-    payloadMessages: [{ role: 'system', content: sysPrompt }, userMessage],
+    payloadMessages: [{ role: 'system', content: sysPrompt }, ...priorTurns, userMessage],
     hasAnyImage: hasImage,
-    temperature: 0.4,
-    maxTokens: 2400,
+    temperature: 0.25,
+    maxTokens: 2600,
     onChunk,
   });
 }

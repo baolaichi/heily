@@ -365,11 +365,12 @@ export default function CoupleChat() {
 
     let mediaUrl = '';
     if (imageFile) {
-      mediaUrl = await compressImageToBase64(imageFile, 720, 0.58);
+      mediaUrl = await compressImageToBase64(imageFile, 1280, 0.85);
       clearAiImage();
     }
 
-    const wantsExam = forceExam || examMode || isExamGenerationIntent(text, Boolean(mediaUrl));
+    const hasExamInHistory = aiMessages.slice(-4).some((m) => Boolean(m?.examData || m?.mediaUrl));
+    const wantsExam = forceExam || examMode || isExamGenerationIntent(text, Boolean(mediaUrl), hasExamInHistory);
     setStreamingAiText('');
     setStreamingIsExam(wantsExam);
     const userEntry = {
@@ -399,6 +400,7 @@ export default function CoupleChat() {
         const rawExamReply = await generateExamFromAi({
           promptText: userEntry.text,
           imageDataUrl: mediaUrl,
+          history: nextWithUser,
           onChunk: (partial) => setStreamingAiText(partial),
         });
         examData = parseExamPayload(rawExamReply);
